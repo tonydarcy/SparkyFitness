@@ -123,8 +123,18 @@ describe('diary selection helpers', () => {
       unit: 'serving',
       // A legacy meal keeps the same amount of food with a yield of 1.
       entry_total_servings: 1,
+      // Undo and copy keep the stored nutrition, even of a deleted food.
+      keep_food_snapshots: true,
       foods: [{ food_id: 'f1' }],
     });
+    // The meal's own photos come with it.
+    expect(
+      buildFoodEntryMealCopyPayload(
+        { ...meal, images: ['/uploads/food_entry_meals/m1/a.jpg'] },
+        '2026-12-01',
+        'd'
+      ).images
+    ).toEqual(['/uploads/food_entry_meals/m1/a.jpg']);
     expect(
       buildFoodEntryMealCopyPayload(meal, '2026-12-01', 'd', {
         entryTime: '18:45',

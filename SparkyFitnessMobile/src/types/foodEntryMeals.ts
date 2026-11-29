@@ -102,6 +102,10 @@ export interface FoodEntryMealCreateData {
    * meal it already stored and logs nothing.
    */
   client_id?: string;
+  /** Photos to keep instead of the template's (undo and copy). */
+  images?: string[];
+  /** Keep the foods' stored nutrition instead of reloading the library. */
+  keep_food_snapshots?: boolean;
 }
 
 export interface FoodEntryMealUpdateData {

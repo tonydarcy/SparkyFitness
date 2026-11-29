@@ -23,6 +23,7 @@ import {
   finalizeUploadedImages,
   cleanupStagedImages,
   stagedFilesFrom,
+  MAX_IMAGE_COUNT,
   removeOrphanedImages,
 } from '../middleware/imageUpload.js';
 const router = express.Router();
@@ -39,7 +40,13 @@ router.use(checkPermissionMiddleware('diary'));
  *   post:
  *     summary: Create a new FoodEntryMeal
  *     tags: [Nutrition & Meals]
- *     description: Creates a new food entry meal for the authenticated user.
+ *     description: |
+ *       Creates a new food entry meal for the authenticated user.
+ *       Optional `keep_food_snapshots: true` keeps each food's stored nutrition
+ *       from `foods` (as an edit does) instead of reloading it from the
+ *       library, so a food deleted from the library is kept. Optional `images`
+ *       (up to 10 paths or URLs) is stored instead of the template's photos.
+ *       Undo and copy send both.
  *     requestBody:
  *       required: true
  *       content:
@@ -72,7 +79,34 @@ router.post('/', async (req, res, next) => {
       unit,
       entry_total_servings,
       client_id,
+      images,
+      keep_food_snapshots,
     } = req.body;
+
+    if (
+      images !== undefined &&
+      images !== null &&
+      (!Array.isArray(images) ||
+        images.length > MAX_IMAGE_COUNT ||
+        !images.every(
+          (image: unknown) =>
+            typeof image === 'string' &&
+            image.length <= 2048 &&
+            /^(\/uploads\/|https?:\/\/)/.test(image)
+        ))
+    ) {
+      return res.status(400).json({
+        error: `images must be a list of at most ${MAX_IMAGE_COUNT} photo paths.`,
+      });
+    }
+    if (
+      keep_food_snapshots !== undefined &&
+      typeof keep_food_snapshots !== 'boolean'
+    ) {
+      return res
+        .status(400)
+        .json({ error: 'keep_food_snapshots must be true or false.' });
+    }
 
     // Replay key from the mobile offline queue; a repeat logs nothing new.
     if (client_id !== undefined && client_id !== null) {
@@ -143,6 +177,8 @@ router.post('/', async (req, res, next) => {
               : null
             : undefined,
         client_id: client_id ?? null,
+        images: images ?? null,
+        keep_food_snapshots: keep_food_snapshots === true,
         _clientMealModelVersion: clientMealModelVersion,
       } // mealData
     );

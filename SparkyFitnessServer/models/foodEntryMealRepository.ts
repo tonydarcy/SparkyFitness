@@ -27,6 +27,8 @@ interface FoodEntryMealInput {
   entry_total_servings?: number | null;
   /** Replay key from the mobile offline queue; see `client_id` on the table. */
   client_id?: string | null;
+  /** Photos to keep instead of the template's (undo and copy). */
+  images?: string[] | null;
 }
 
 /** The logged meal an earlier request with this key already stored, if any. */
@@ -112,6 +114,7 @@ async function createFoodEntryMealWithClient(
             ) VALUES (
               $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
               COALESCE(
+                $16::jsonb,
                 (SELECT m.images FROM meals m WHERE m.id = $2),
                 '[]'::jsonb
               ),
@@ -134,6 +137,9 @@ async function createFoodEntryMealWithClient(
       createdByUserId,
       foodEntryMealData.entry_total_servings ?? null,
       foodEntryMealData.client_id ?? null,
+      foodEntryMealData.images
+        ? JSON.stringify(toImageArray(foodEntryMealData.images))
+        : null,
     ]
   );
   return result.rows[0];
