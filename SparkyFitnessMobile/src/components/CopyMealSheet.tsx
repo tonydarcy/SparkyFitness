@@ -19,9 +19,17 @@ import MealTypeChips from './MealTypeChips';
 import { useMealTypes } from '../hooks/useMealTypes';
 import { getLocalizedMealLabel } from '../constants/meals';
 import { getHistoricalMealTypeLabel } from '../utils/mealNutrition';
-import { formatDateLabel } from '../utils/dateUtils';
+import { formatDateLabel, getDeviceTimezone } from '../utils/dateUtils';
 import { useCalendarPresentation } from '../utils/calendarLocalization';
-import { addDays, dayToPickerDate, localDateToDay } from '@workspace/shared';
+import {
+  addDays,
+  clockInZone,
+  dayToPickerDate,
+  localDateToDay,
+} from '@workspace/shared';
+import TimeSheet, { type TimeSheetRef } from './TimeSheet';
+import { usePreferences } from '../hooks/usePreferences';
+import { formatTimeLabel } from '../utils/entryTimeDisplay';
 import type { CopyFoodEntriesPayload } from '../services/api/foodEntriesApi';
 
 const QUICK_TARGETS = ['now', 'today', 'tomorrow'] as const;
@@ -34,6 +42,10 @@ export type QuickTarget = (typeof QUICK_TARGETS)[number];
 export interface CopyFoodsOptions {
   foodName?: string;
   count?: number;
+  /** The single food's own time ('HH:MM'), shown as the time it keeps. */
+  originalTime?: string | null;
+  /** 'move' moves the foods instead of logging them again (one day only). */
+  mode?: 'copy' | 'move';
 }
 
 /** The meal chip that keeps each picked food in the meal it came from. */
@@ -56,11 +68,16 @@ interface CopyMealSheetProps {
    * to several days at once, a single food to one. `targetMealTypeId` is the
    * picked meal type's id, for food copies, or null when several foods keep
    * their own meals; `quickTarget` is the quick choice behind the date, if one
-   * was used.
+   * was used; `time` is the 'HH:MM' picked for food copies, or null to keep
+   * each food's own time.
    */
   onCopy: (
     payloads: CopyFoodEntriesPayload[],
-    target: { targetMealTypeId: string | null; quickTarget: QuickTarget | null }
+    target: {
+      targetMealTypeId: string | null;
+      quickTarget: QuickTarget | null;
+      time: string | null;
+    }
   ) => void;
 }
 
@@ -116,6 +133,11 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
     // The quick target the person tapped. It is about when to copy, so picking
     // another meal keeps it; picking a calendar day by hand clears it.
     const [quickTarget, setQuickTarget] = useState<QuickTarget | null>(null);
+    // The time picked for food copies; null keeps each food's own time.
+    const [customTime, setCustomTime] = useState<string | null>(null);
+    const timeSheetRef = useRef<TimeSheetRef>(null);
+    const [pickerStart, setPickerStart] = useState('12:00');
+    const { preferences } = usePreferences();
 
     useImperativeHandle(ref, () => ({
       present: (
@@ -137,6 +159,7 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
           (foods?.count ?? 1) > 1 ? KEEP_MEAL : sourceMealTypeId
         );
         setQuickTarget(null);
+        setCustomTime(null);
         bottomSheetRef.current?.present();
       },
       dismiss: () => bottomSheetRef.current?.dismiss(),
@@ -171,9 +194,13 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
         if (target === 'now' && defaultMealTypeId) {
           setTargetMealTypeId(defaultMealTypeId);
         }
+        // "Now" also sets the time to now; it can still be changed below.
+        // Leaving "Now" for Today or Tomorrow drops the time it set.
+        if (target === 'now') setCustomTime(clockInZone(getDeviceTimezone()));
+        else if (quickTarget === 'now') setCustomTime(null);
         setQuickTarget(target);
       },
-      [defaultMealTypeId]
+      [defaultMealTypeId, quickTarget]
     );
 
     const quickTargetLabel = useCallback(
@@ -249,7 +276,11 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
         targetDate,
         targetMealType: targetType?.name ?? source.mealTypeName,
       }));
-      const target = { targetMealTypeId: targetType?.id ?? null, quickTarget };
+      const target = {
+        targetMealTypeId: targetType?.id ?? null,
+        quickTarget,
+        time: source.foods ? customTime : null,
+      };
       if (source.foods || !targetType) {
         onCopy(payloads, target);
         return;
@@ -289,13 +320,34 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
       onCopy,
       t,
       quickTarget,
+      customTime,
     ]);
 
     const isMultiFood = (source?.foods?.count ?? 1) > 1;
-    const isSingleFood = !!source?.foods && !isMultiFood;
+    const isMove = source?.foods?.mode === 'move';
+    // A move goes to one day; so does a single food.
+    const isSingleDay = (!!source?.foods && !isMultiFood) || isMove;
+    const keepTimeLabel = isMultiFood
+      ? t('copyMeal.keepTimes', { defaultValue: 'Keep their times' })
+      : source?.foods?.originalTime
+        ? t('copyMeal.keepTime', {
+            defaultValue: 'Keep {{time}}',
+            time: formatTimeLabel(
+              source.foods.originalTime,
+              preferences?.time_format
+            ),
+          })
+        : t('copyMeal.noTime', { defaultValue: 'No time' });
+    const customTimeLabel = customTime
+      ? t('copyMeal.atTime', {
+          defaultValue: 'At {{time}}',
+          time: formatTimeLabel(customTime, preferences?.time_format),
+        })
+      : t('copyMeal.setTime', { defaultValue: 'Set a time' });
 
-    const copyLabel =
-      copyTargetDates.length > 1
+    const copyLabel = isMove
+      ? t('copyMeal.move', { defaultValue: 'Move' })
+      : copyTargetDates.length > 1
         ? t('copyMeal.copyToDays', {
             count: copyTargetDates.length,
             defaultValue: 'Copy to {{count}} days',
@@ -305,190 +357,250 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
         : t('copyMeal.copy', { defaultValue: 'Copy' });
 
     return (
-      <BottomSheetModal
-        ref={bottomSheetRef}
-        enableDynamicSizing
-        enableContentPanningGesture={Platform.OS !== 'android'}
-        backdropComponent={renderBackdrop}
-        containerComponent={sheetContainer}
-        backgroundStyle={{ backgroundColor: surfaceBg }}
-        handleIndicatorStyle={{ backgroundColor: textMuted }}
-      >
-        <BottomSheetScrollView contentContainerClassName="pb-safe-or-8">
-          {source && (
-            <View className="px-5">
-              <View className="items-center mb-4">
-                <Text className="text-text-primary text-lg font-semibold text-center">
-                  {isMultiFood
-                    ? t('copyMeal.foodsTitle', {
-                        count: source.foods?.count,
-                        defaultValue: 'Copy {{count}} foods',
-                        defaultValue_one: 'Copy {{count}} food',
-                        defaultValue_other: 'Copy {{count}} foods',
-                      })
-                    : source.foods
-                      ? t('copyMeal.foodTitle', {
-                          defaultValue: 'Copy food: {{food}}',
-                          food: source.foods.foodName,
-                        })
-                      : t('copyMeal.title', {
-                          defaultValue: 'Copy meal: {{meal}}',
-                          meal: sourceTitle,
-                        })}
-                </Text>
-                <Text className="text-text-secondary text-sm mt-1 text-center">
-                  {t('copyMeal.sourceDate', {
-                    defaultValue: 'Source date: {{date}}',
-                    date: formatDateLabel(source.date, t, dateLocale),
-                  })}
-                </Text>
-              </View>
+      <>
+        <BottomSheetModal
+          ref={bottomSheetRef}
+          enableDynamicSizing
+          enableContentPanningGesture={Platform.OS !== 'android'}
+          backdropComponent={renderBackdrop}
+          containerComponent={sheetContainer}
+          backgroundStyle={{ backgroundColor: surfaceBg }}
+          handleIndicatorStyle={{ backgroundColor: textMuted }}
+        >
+          <BottomSheetScrollView contentContainerClassName="pb-safe-or-8">
+            {source && (
+              <View className="px-5">
+                <View className="items-center mb-4">
+                  <Text className="text-text-primary text-lg font-semibold text-center">
+                    {isMove
+                      ? isMultiFood
+                        ? t('copyMeal.moveFoodsTitle', {
+                            count: source.foods?.count,
+                            defaultValue: 'Move {{count}} items',
+                            defaultValue_one: 'Move {{count}} item',
+                            defaultValue_other: 'Move {{count}} items',
+                          })
+                        : t('copyMeal.moveFoodTitle', {
+                            defaultValue: 'Move {{food}}',
+                            food: source.foods?.foodName,
+                          })
+                      : isMultiFood
+                        ? t('copyMeal.foodsTitle', {
+                            count: source.foods?.count,
+                            defaultValue: 'Copy {{count}} foods',
+                            defaultValue_one: 'Copy {{count}} food',
+                            defaultValue_other: 'Copy {{count}} foods',
+                          })
+                        : source.foods
+                          ? t('copyMeal.foodTitle', {
+                              defaultValue: 'Copy food: {{food}}',
+                              food: source.foods.foodName,
+                            })
+                          : t('copyMeal.title', {
+                              defaultValue: 'Copy meal: {{meal}}',
+                              meal: sourceTitle,
+                            })}
+                  </Text>
+                  <Text className="text-text-secondary text-sm mt-1 text-center">
+                    {t('copyMeal.sourceDate', {
+                      defaultValue: 'Source date: {{date}}',
+                      date: formatDateLabel(source.date, t, dateLocale),
+                    })}
+                  </Text>
+                </View>
 
-              {/* Quick targets */}
-              <Text className="text-xs font-semibold uppercase text-text-muted mb-2">
-                {t('copyMeal.copyTo', { defaultValue: 'Copy to' })}
-              </Text>
-              <View className="flex-row flex-wrap gap-2 mb-4">
-                {/* Now logs a single food at the current time. The meal copy
+                {/* Quick targets */}
+                <Text className="text-xs font-semibold uppercase text-text-muted mb-2">
+                  {isMove
+                    ? t('copyMeal.moveTo', { defaultValue: 'Move to' })
+                    : t('copyMeal.copyTo', { defaultValue: 'Copy to' })}
+                </Text>
+                <View className="flex-row flex-wrap gap-2 mb-4">
+                  {/* Now logs a single food at the current time. The meal copy
                     endpoint keeps each entry's own time, so a whole meal gets
                     Today and Tomorrow only. */}
-                {QUICK_TARGETS.filter(
-                  (target) => source.foods || target !== 'now'
-                ).map((target) => {
-                  const isSelected = quickTarget === target;
-                  const label = quickTargetLabel(target);
-                  return (
-                    <TouchableOpacity
-                      key={target}
-                      accessibilityRole="button"
-                      accessibilityLabel={label}
-                      accessibilityState={{ selected: isSelected }}
-                      onPress={() => applyQuickTarget(target)}
-                      activeOpacity={0.7}
-                      testID={`copy-meal-quick-${target}`}
-                      className={`px-4 py-2 rounded-full border ${
-                        isSelected
-                          ? 'bg-accent-primary border-accent-primary'
-                          : 'bg-raised border-border-subtle'
-                      }`}
-                    >
-                      <Text
-                        className={`text-sm ${
+                  {QUICK_TARGETS.filter(
+                    (target) => source.foods || target !== 'now'
+                  ).map((target) => {
+                    const isSelected = quickTarget === target;
+                    const label = quickTargetLabel(target);
+                    return (
+                      <TouchableOpacity
+                        key={target}
+                        accessibilityRole="button"
+                        accessibilityLabel={label}
+                        accessibilityState={{ selected: isSelected }}
+                        onPress={() => applyQuickTarget(target)}
+                        activeOpacity={0.7}
+                        testID={`copy-meal-quick-${target}`}
+                        className={`px-4 py-2 rounded-full border ${
                           isSelected
-                            ? 'text-white font-semibold'
-                            : 'text-text-primary'
+                            ? 'bg-accent-primary border-accent-primary'
+                            : 'bg-raised border-border-subtle'
                         }`}
                       >
-                        {label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-
-              {/* Target date */}
-              <Text className="text-xs font-semibold uppercase text-text-muted mb-1">
-                {t('copyMeal.targetDate', { defaultValue: 'Target date' })}
-              </Text>
-              {!isSingleFood && (
-                <Text className="text-text-secondary text-sm mb-1">
-                  {t('copyMeal.multipleDaysHint', {
-                    defaultValue: 'Tap more days to copy to each of them.',
+                        <Text
+                          className={`text-sm ${
+                            isSelected
+                              ? 'text-white font-semibold'
+                              : 'text-text-primary'
+                          }`}
+                        >
+                          {label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
                   })}
+                </View>
+
+                {/* Target date */}
+                <Text className="text-xs font-semibold uppercase text-text-muted mb-1">
+                  {t('copyMeal.targetDate', { defaultValue: 'Target date' })}
                 </Text>
-              )}
-              <DateTimePicker
-                {...(isSingleFood
-                  ? {
-                      mode: 'single' as const,
-                      date: dateValues[0] ?? new Date(),
-                      onChange: handleDateChange,
-                    }
-                  : {
-                      mode: 'multiple' as const,
-                      dates: dateValues,
-                      onChange: handleDatesChange,
+                {!isSingleDay && (
+                  <Text className="text-text-secondary text-sm mb-1">
+                    {t('copyMeal.multipleDaysHint', {
+                      defaultValue: 'Tap more days to copy to each of them.',
                     })}
-                locale={presentation.locale}
-                firstDayOfWeek={presentation.firstDayOfWeek}
-                components={{
-                  IconPrev: (
-                    <Icon name="chevron-back" size={18} color={textPrimary} />
-                  ),
-                  IconNext: (
-                    <Icon
-                      name="chevron-forward"
-                      size={18}
-                      color={textPrimary}
-                    />
-                  ),
-                }}
-                styles={{
-                  selected: { backgroundColor: accentPrimary },
-                  selected_label: { color: '#FFFFFF' },
-                  today: { borderColor: accentPrimary, borderWidth: 1 },
-                  day_label: { color: textPrimary },
-                  weekday_label: { color: textSecondary },
-                  month_selector_label: {
-                    color: textPrimary,
-                    fontWeight: '600',
-                  },
-                  year_selector_label: {
-                    color: textPrimary,
-                    fontWeight: '600',
-                  },
-                  disabled_label: { color: textMuted },
-                  month_label: { color: textPrimary },
-                  year_label: { color: textPrimary },
-                  selected_month: { backgroundColor: accentPrimary },
-                  selected_month_label: { color: '#FFFFFF' },
-                  selected_year: { backgroundColor: accentPrimary },
-                  selected_year_label: { color: '#FFFFFF' },
-                }}
-              />
-
-              {/* Target meal type */}
-              <Text className="text-xs font-semibold uppercase text-text-muted mt-4 mb-2">
-                {t('copyMeal.targetMeal', { defaultValue: 'Target meal' })}
-              </Text>
-              <MealTypeChips
-                className="flex-row flex-wrap gap-2 mb-6"
-                options={(isMultiFood
-                  ? [
-                      {
-                        id: KEEP_MEAL,
-                        label: t('copyMeal.keepMeal', {
-                          defaultValue: 'Same meal',
-                        }),
-                      },
-                    ]
-                  : []
-                ).concat(
-                  mealTypes.map((mt) => ({
-                    id: mt.id,
-                    label: displayMealType(mt),
-                  }))
+                  </Text>
                 )}
-                selectedId={targetMealTypeId}
-                onSelect={setTargetMealTypeId}
-              />
+                <DateTimePicker
+                  {...(isSingleDay
+                    ? {
+                        mode: 'single' as const,
+                        date: dateValues[0] ?? new Date(),
+                        onChange: handleDateChange,
+                      }
+                    : {
+                        mode: 'multiple' as const,
+                        dates: dateValues,
+                        onChange: handleDatesChange,
+                      })}
+                  locale={presentation.locale}
+                  firstDayOfWeek={presentation.firstDayOfWeek}
+                  components={{
+                    IconPrev: (
+                      <Icon name="chevron-back" size={18} color={textPrimary} />
+                    ),
+                    IconNext: (
+                      <Icon
+                        name="chevron-forward"
+                        size={18}
+                        color={textPrimary}
+                      />
+                    ),
+                  }}
+                  styles={{
+                    selected: { backgroundColor: accentPrimary },
+                    selected_label: { color: '#FFFFFF' },
+                    today: { borderColor: accentPrimary, borderWidth: 1 },
+                    day_label: { color: textPrimary },
+                    weekday_label: { color: textSecondary },
+                    month_selector_label: {
+                      color: textPrimary,
+                      fontWeight: '600',
+                    },
+                    year_selector_label: {
+                      color: textPrimary,
+                      fontWeight: '600',
+                    },
+                    disabled_label: { color: textMuted },
+                    month_label: { color: textPrimary },
+                    year_label: { color: textPrimary },
+                    selected_month: { backgroundColor: accentPrimary },
+                    selected_month_label: { color: '#FFFFFF' },
+                    selected_year: { backgroundColor: accentPrimary },
+                    selected_year_label: { color: '#FFFFFF' },
+                  }}
+                />
 
-              <Button
-                variant="primary"
-                onPress={handleCopy}
-                accessibilityLabel={copyLabel}
-                disabled={
-                  isPending || copyTargetDates.length === 0 || !targetMealTypeId
-                }
-              >
-                {isPending
-                  ? t('copyMeal.copying', { defaultValue: 'Copying...' })
-                  : copyLabel}
-              </Button>
-            </View>
-          )}
-        </BottomSheetScrollView>
-      </BottomSheetModal>
+                {/* Target meal type */}
+                <Text className="text-xs font-semibold uppercase text-text-muted mt-4 mb-2">
+                  {t('copyMeal.targetMeal', { defaultValue: 'Target meal' })}
+                </Text>
+                <MealTypeChips
+                  className="flex-row flex-wrap gap-2 mb-6"
+                  options={(isMultiFood
+                    ? [
+                        {
+                          id: KEEP_MEAL,
+                          label: t('copyMeal.keepMeal', {
+                            defaultValue: 'Same meal',
+                          }),
+                        },
+                      ]
+                    : []
+                  ).concat(
+                    mealTypes.map((mt) => ({
+                      id: mt.id,
+                      label: displayMealType(mt),
+                    }))
+                  )}
+                  selectedId={targetMealTypeId}
+                  onSelect={setTargetMealTypeId}
+                />
+
+                {/* Target time: foods keep their own times unless one is set.
+                  A whole meal copy keeps each entry's time on the server. */}
+                {source.foods && (
+                  <>
+                    <Text className="text-xs font-semibold uppercase text-text-muted mb-2">
+                      {t('copyMeal.targetTime', { defaultValue: 'Time' })}
+                    </Text>
+                    <MealTypeChips
+                      className="flex-row flex-wrap gap-2 mb-6"
+                      options={[
+                        { id: 'keep', label: keepTimeLabel },
+                        { id: 'custom', label: customTimeLabel },
+                      ]}
+                      selectedId={customTime ? 'custom' : 'keep'}
+                      onSelect={(id) => {
+                        if (id === 'keep') setCustomTime(null);
+                        else {
+                          // The clock is read when the picker opens, not at
+                          // render, so it starts at the time it is now.
+                          setPickerStart(
+                            customTime ??
+                              source?.foods?.originalTime?.slice(0, 5) ??
+                              clockInZone(getDeviceTimezone())
+                          );
+                          timeSheetRef.current?.present();
+                        }
+                      }}
+                    />
+                  </>
+                )}
+
+                <Button
+                  variant="primary"
+                  onPress={handleCopy}
+                  accessibilityLabel={copyLabel}
+                  disabled={
+                    isPending ||
+                    copyTargetDates.length === 0 ||
+                    !targetMealTypeId
+                  }
+                >
+                  {isPending
+                    ? isMove
+                      ? t('copyMeal.moving', { defaultValue: 'Moving...' })
+                      : t('copyMeal.copying', { defaultValue: 'Copying...' })
+                    : copyLabel}
+                </Button>
+              </View>
+            )}
+          </BottomSheetScrollView>
+        </BottomSheetModal>
+        {/* A sibling, not a child: a sheet presented from inside another
+          sheet's tree replaces it. */}
+        <TimeSheet
+          ref={timeSheetRef}
+          value={pickerStart}
+          onSelectTime={setCustomTime}
+          timeFormat={preferences?.time_format}
+          commitOn="done"
+        />
+      </>
     );
   }
 );

@@ -55,6 +55,7 @@ const FamilyCopyReviewScreen: React.FC<FamilyCopyReviewScreenProps> = ({
     mealTypeName,
     sourceEntries,
     selectedEntryIds: initialSelectedEntryIds,
+    selectedOnly = false,
     direction = 'from-family',
   } = route.params;
   const toFamily = direction === 'to-family';
@@ -164,6 +165,15 @@ const FamilyCopyReviewScreen: React.FC<FamilyCopyReviewScreenProps> = ({
       });
     },
     onStale: () => {
+      if (toFamily && selectedOnly) {
+        // Picked in the Diary's select mode: back to that day.
+        useDiaryDateStore.getState().setSelectedDate(sourceDate);
+        navigation.popTo('Tabs', {
+          screen: 'Diary',
+          params: { selectedDate: sourceDate },
+        });
+        return;
+      }
       if (toFamily) {
         navigation.popTo('MealTypeDetail', {
           date: sourceDate,
@@ -178,7 +188,15 @@ const FamilyCopyReviewScreen: React.FC<FamilyCopyReviewScreenProps> = ({
       if (toFamily) {
         setCopyAccessDenied(true);
         navigation.popTo('FamilyMembers', {
-          copySource: { sourceDate, mealTypeId, mealTypeName },
+          copySource: {
+            sourceDate,
+            mealTypeId,
+            mealTypeName,
+            // Keep the picked foods, so a retry copies only those.
+            ...(selectedOnly
+              ? { entryIds: sourceEntries.map((entry) => entry.id) }
+              : {}),
+          },
         });
       }
     },
@@ -227,11 +245,11 @@ const FamilyCopyReviewScreen: React.FC<FamilyCopyReviewScreenProps> = ({
     const sourceFingerprint = copyFingerprintFor(
       toFamily ? 'to-user' : undefined
     );
-    const request = isUnchangedWholeMeal(
-      sourceEntries,
-      selectedIds,
-      quantitiesById
-    )
+    // Foods picked across meals in the diary always go as a selection.
+    const wholeMeal =
+      !selectedOnly &&
+      isUnchangedWholeMeal(sourceEntries, selectedIds, quantitiesById);
+    const request = wholeMeal
       ? {
           kind: 'whole' as const,
           payload: {

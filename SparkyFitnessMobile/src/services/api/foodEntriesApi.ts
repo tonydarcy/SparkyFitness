@@ -9,6 +9,7 @@ import type {
   CopySelectedFoodEntriesFromUserPayload,
   CopyReviewedFoodEntriesToUserPayload,
   CopySelectedFoodEntriesToUserPayload,
+  FoodEntryMovePayload,
 } from '@workspace/shared';
 
 export interface CreateFoodEntryPayload {
@@ -175,6 +176,25 @@ export const updateFoodEntry = async (
     serverConfig,
   });
 };
+
+/**
+ * Moves or resizes a diary food, sending its own snapshot so the server keeps
+ * it as logged (see the shared `buildFoodEntryMovePayload`).
+ */
+export const moveFoodEntry = async (
+  id: string,
+  payload: FoodEntryMovePayload,
+  /** Send to this server, not whichever is active when the request goes out. */
+  serverConfig?: ServerConfig
+): Promise<FoodEntry> =>
+  apiFetch<FoodEntry>({
+    endpoint: `/api/food-entries/${id}`,
+    serviceName: 'Food Entries API',
+    operation: 'move food entry',
+    method: 'PUT',
+    body: payload,
+    serverConfig,
+  });
 
 /**
  * Deletes a food entry by ID.

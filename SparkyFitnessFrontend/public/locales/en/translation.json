@@ -4723,6 +4723,68 @@
       "high": "High",
       "grams": "{{consumed}}g",
       "ofGoal": "{{consumed}} / {{goal}}g"
+    },
+    "selection": {
+      "foodsOnly": "Works with foods only. Unselect logged meals to use it.",
+      "copy": "Copy",
+      "move": "Move",
+      "portions": "Portions",
+      "saveAsMeal": "Save as meal",
+      "family": "Family",
+      "delete": "Delete",
+      "toolbar": "Selected items",
+      "tapToSelect": "Tap foods or meals to select",
+      "count": "{{count}} selected",
+      "clear": "Clear",
+      "selectAll": "Select all",
+      "mealsNote": "Save as meal and Family work with foods, not logged meals.",
+      "saveOnlyNote": "Save as meal works with foods, not logged meals.",
+      "done": "Done",
+      "select": "Select",
+      "itemCount_one": "{{count}} item",
+      "itemCount_other": "{{count}} items",
+      "deleteTitle_one": "Delete {{count}} item?",
+      "deleteTitle_other": "Delete {{count}} items?",
+      "deleteDescription": "They are removed from this day. You can undo it from the message that follows. Your food library is not changed.",
+      "undoFailed": "Could not undo all of it",
+      "checkDay": "Check the day before trying again.",
+      "undone": "Undone",
+      "tryAgain": "Nothing was changed. Please try again.",
+      "undo": "Undo",
+      "failed": "Something went wrong",
+      "copied_one": "{{count}} item copied",
+      "copied_other": "{{count}} items copied",
+      "copiedPartial": "Copied {{done}} of {{total}}",
+      "moved_one": "{{count}} item moved",
+      "moved_other": "{{count}} items moved",
+      "movedPartial": "Moved {{done}} of {{total}}",
+      "deleted_one": "{{count}} item deleted",
+      "deleted_other": "{{count}} items deleted",
+      "deletedPartial": "Deleted {{done}} of {{total}}",
+      "resized_one": "{{count}} portion changed",
+      "resized_other": "{{count}} portions changed",
+      "resizedPartial": "Changed {{done}} of {{total}} portions"
+    },
+    "familyCopy": {
+      "title_one": "Copy {{count}} food to family",
+      "title_other": "Copy {{count}} foods to family",
+      "description": "The foods are added to their diary. Yours stays as it is.",
+      "member": "Copy to",
+      "date": "Day",
+      "meal": "Meal",
+      "copying": "Copying...",
+      "copy": "Copy",
+      "success": "Foods copied to their diary.",
+      "error": "Could not copy all the foods. Any meal that went through is not copied again when you try again."
+    },
+    "portions": {
+      "title_one": "Change {{count}} portion",
+      "title_other": "Change {{count}} portions",
+      "description": "Every selected item is resized by the same amount. You can undo it afterwards.",
+      "preset": "{{percent}}%",
+      "custom": "Or set the size",
+      "ofCurrent": "% of what is logged now",
+      "apply": "Change portions"
     }
   },
   "nutrientGoalDirection": {
@@ -4858,7 +4920,8 @@
     "fromPlan": "From Plan",
     "editFoodDatabase": "Edit Food Database",
     "editFoodDatabaseDescription": "Edit the nutritional information for this food in your database.",
-    "editingTemporarilyUnavailable": "Editing food details is temporarily unavailable due to schema changes."
+    "editingTemporarilyUnavailable": "Editing food details is temporarily unavailable due to schema changes.",
+    "selectMeal": "Select all in {{meal}}"
   },
   "checkIn": {
     "newCheckin": "New check-in",
@@ -7855,7 +7918,16 @@
     "title": "Copy Food Entries",
     "titleAll": "Copy Entire Day",
     "titleFood": "Copy {{food}}",
-    "keepMeal": "Same meal"
+    "keepMeal": "Same meal",
+    "titleMove": "Move {{food}}",
+    "descriptionMove": "Pick the day, meal and time to move to.",
+    "moveTo": "Move to",
+    "time": "Time",
+    "keepTimes": "Keep their times",
+    "keepTimeAt": "Keep {{time}}",
+    "keepNoTime": "No time",
+    "setTime": "Set a time",
+    "moveButton": "Move"
   },
   "customNutrients": {
     "failedToAddNutrient": "Failed to add nutrient.",
@@ -8109,7 +8181,12 @@
     "failedToCreateMeal": "Failed to create meal from diary entries.",
     "makePublic": "Make Public",
     "mealCreatedSuccessfully": "Meal created successfully from diary entries.",
-    "mealName": "Meal Name"
+    "mealName": "Meal Name",
+    "fromFoodsTitle_one": "Create a meal from {{count}} food",
+    "fromFoodsTitle_other": "Create a meal from {{count}} foods",
+    "fromFoodsDescription": "Saves these foods, in the amounts you logged, as a meal you can log again in one go. Your diary stays as it is.",
+    "fromFoodsSkipped_one": "{{count}} food is no longer in your food library, so it is left out.",
+    "fromFoodsSkipped_other": "{{count}} foods are no longer in your food library, so they are left out."
   },
   "mealTypeManager": {
     "add": "Add Category",

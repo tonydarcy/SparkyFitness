@@ -3,6 +3,7 @@ import '@testing-library/jest-dom';
 import DiaryTimeline from '@/pages/Diary/DiaryTimeline';
 import type { FoodEntry } from '@/types/food';
 import type { FoodEntryMeal } from '@/types/meal';
+import { useDiarySelection } from '@/hooks/Diary/useDiarySelection';
 
 jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
@@ -45,16 +46,22 @@ const loggedMeal = {
   unit: 'serving',
 } as unknown as FoodEntryMeal;
 
-describe('DiaryTimeline select and copy', () => {
-  it('copies only the picked foods and leaves logged meals out', () => {
-    const onCopyEntries = jest.fn();
-    const onEditEntry = jest.fn();
-    const foods = [
-      food('f1', 'Coffee', '08:00'),
-      food('f2', 'Toast', '08:10'),
-      food('f3', 'Apple', '10:00'),
-    ];
-    render(
+const foods = [
+  food('f1', 'Coffee', '08:00'),
+  food('f2', 'Toast', '08:10'),
+  food('f3', 'Apple', '10:00'),
+];
+
+const Harness = ({ onEditEntry }: { onEditEntry: jest.Mock }) => {
+  const selection = useDiarySelection('2026-05-15', foods, [loggedMeal]);
+  return (
+    <>
+      <button type="button" onClick={selection.start}>
+        Start selecting
+      </button>
+      <output data-testid="picked">
+        {selection.items.map((item) => item.entry.id).join(',')}
+      </output>
       <DiaryTimeline
         selectedDate="2026-05-15"
         foodEntries={foods}
@@ -71,23 +78,30 @@ describe('DiaryTimeline select and copy', () => {
           carbs: 0,
           fat: 0,
         })}
-        onCopyEntries={onCopyEntries}
+        selection={selection}
       />
-    );
+    </>
+  );
+};
 
-    fireEvent.click(screen.getByRole('button', { name: /Select/ }));
-    expect(
-      screen.getByRole('checkbox', { name: 'Select Smoothie bowl' })
-    ).toBeDisabled();
+describe('DiaryTimeline select mode', () => {
+  it('picks foods and logged meals instead of opening them', () => {
+    const onEditEntry = jest.fn();
+    render(<Harness onEditEntry={onEditEntry} />);
+
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Start selecting' }));
 
     fireEvent.click(screen.getByText('Coffee'));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Apple' }));
-    expect(screen.getByText('2 selected')).toBeInTheDocument();
-    expect(onEditEntry).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: 'Select Smoothie bowl' })
+    );
 
-    fireEvent.click(screen.getByRole('button', { name: /^Copy$/ }));
-    expect(onCopyEntries).toHaveBeenCalledWith([foods[0], foods[2]]);
-    // Copying ends select mode.
-    expect(screen.queryByText('2 selected')).toBeNull();
+    expect(onEditEntry).not.toHaveBeenCalled();
+    // Logged meals first, then foods, in diary order.
+    expect(screen.getByTestId('picked')).toHaveTextContent('m1,f1,f3');
+    // Edit and delete buttons leave while selecting.
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
   });
 });

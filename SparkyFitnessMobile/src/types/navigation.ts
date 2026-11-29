@@ -108,6 +108,8 @@ export type RootStackParamList = {
   };
   FamilyCopyReview: {
     direction?: FamilyCopyDirection;
+    /** Copies exactly the picked foods (never as the whole source meal). */
+    selectedOnly?: boolean;
     familyUser: FamilyDiaryUser;
     sourceDate: string;
     mealTypeId: string | null;
@@ -396,6 +398,9 @@ export type RootStackParamList = {
         mode?: 'create';
         selectedIngredient?: MealIngredientDraft;
         ingredientIndex?: number;
+        /** Starts a new meal with these foods (Save as meal from the diary). */
+        initialIngredients?: MealIngredientDraft[];
+        initialName?: string;
       }
     | undefined;
   ExerciseSearch: {

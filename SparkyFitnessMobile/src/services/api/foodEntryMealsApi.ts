@@ -63,7 +63,9 @@ export const updateFoodEntryMeal = async (
  * Fetches a logged meal with its (unscaled) component foods.
  */
 export const getFoodEntryMealWithComponents = async (
-  id: string
+  id: string,
+  /** Read from this server, not whichever is active when the request goes out. */
+  serverConfig?: ServerConfig
 ): Promise<FoodEntryMeal> => {
   return withOfflineFallback<FoodEntryMeal>({
     fetch: () =>
@@ -71,6 +73,7 @@ export const getFoodEntryMealWithComponents = async (
         endpoint: `/api/food-entry-meals/${id}`,
         serviceName: 'FoodEntryMeals API',
         operation: 'fetch food entry meal',
+        serverConfig,
       }),
     store: (db, serverConfigId, meal) =>
       putCacheRows(db, serverConfigId, CACHE_COLLECTIONS.loggedMeal, [

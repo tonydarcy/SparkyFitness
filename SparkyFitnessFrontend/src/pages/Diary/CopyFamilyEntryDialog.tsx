@@ -28,9 +28,7 @@ import {
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { usePreferences } from '@/contexts/PreferencesContext';
-import { useAuth } from '@/hooks/useAuth';
-import { useActiveUser } from '@/contexts/ActiveUserContext';
-import { useFamilyAccess } from '@/hooks/Settings/useFamilyAccess';
+import { useFamilyCopyTargets } from '@/hooks/Diary/useFamilyCopyTargets';
 import { useMealTypes } from '@/hooks/Diary/useMealTypes';
 import {
   useCopyFoodEntriesFromUserMutation,
@@ -53,8 +51,6 @@ const CopyFamilyEntryDialog = ({
   currentDate,
 }: CopyFamilyEntryDialogProps) => {
   const { t } = useTranslation();
-  const { user } = useAuth();
-  const { accessibleUsers } = useActiveUser();
   const { formatDate, formatDateInUserTimezone, loggingLevel } =
     usePreferences();
 
@@ -72,7 +68,6 @@ const CopyFamilyEntryDialog = ({
   const [targetMealTypeState, setTargetMealTypeState] =
     useState<string>(sourceMealType);
 
-  const { data: familyAccess = [] } = useFamilyAccess(user?.activeUserId);
   const { data: availableMealTypes } = useMealTypes();
 
   const { mutateAsync: copyFromFamily, isPending: isCopyingFrom } =
@@ -80,23 +75,10 @@ const CopyFamilyEntryDialog = ({
   const { mutateAsync: copyToFamily, isPending: isCopyingTo } =
     useCopyFoodEntriesToUserMutation();
 
-  // Filter eligible family members who granted BOTH manage and library permissions to me
-  const eligibleFamily = familyAccess.filter(
-    (access) =>
-      user &&
-      access.family_user_id === user.activeUserId && // Granted to active user
-      access.is_active && // Share is active
-      access.status === 'active' && // Rule approved
-      access.access_permissions.can_manage_diary && // Manage permission check
-      access.access_permissions.can_view_food_library && // Food library permission check
-      (!access.access_end_date || new Date(access.access_end_date) > new Date()) // Not expired
-  );
-
-  //console.log('[CopyFamilyEntryDialog] familyAccess:', familyAccess);
-  //console.log('[CopyFamilyEntryDialog] eligibleFamily:', eligibleFamily);
+  const eligibleFamily = useFamilyCopyTargets();
 
   const activeFamilyMember =
-    selectedFamilyMember || eligibleFamily[0]?.owner_user_id || '';
+    selectedFamilyMember || eligibleFamily[0]?.userId || '';
 
   const handleCopyClick = async () => {
     if (!activeFamilyMember) {
@@ -256,24 +238,11 @@ const CopyFamilyEntryDialog = ({
                     />
                   </SelectTrigger>
                   <SelectContent>
-                    {eligibleFamily.map((access) => {
-                      const match = accessibleUsers.find(
-                        (u) => u.user_id === access.owner_user_id
-                      );
-                      const label =
-                        match?.full_name ||
-                        access.owner_full_name ||
-                        match?.email ||
-                        access.owner_email;
-                      return (
-                        <SelectItem
-                          key={access.id}
-                          value={access.owner_user_id}
-                        >
-                          {label}
-                        </SelectItem>
-                      );
-                    })}
+                    {eligibleFamily.map((member) => (
+                      <SelectItem key={member.id} value={member.userId}>
+                        {member.label}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>

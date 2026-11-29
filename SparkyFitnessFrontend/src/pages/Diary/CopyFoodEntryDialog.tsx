@@ -20,12 +20,15 @@ import { cn } from '@/lib/utils';
 import { format } from 'date-fns';
 import {
   addDays as addCalendarDays,
+  clockInZone,
   dayToPickerDate,
   pickMealTypeForTime,
   todayInZone,
   userHourMinute,
 } from '@workspace/shared';
 import { MealTypeButtons } from '@/components/MealTypeButtons';
+import { TimeInput } from '@/components/ui/TimeInput';
+import { formatTimeOfDayString } from '@/utils/timeFormatters';
 import { Label } from '@/components/ui/label';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { debug, info, warn } from '@/utils/logging';
@@ -39,11 +42,16 @@ export const KEEP_SOURCE_MEAL = '__keep_source_meal__';
 interface CopyFoodEntryDialogProps {
   isOpen: boolean;
   onClose: () => void;
-  /** `quickTarget` is the quick choice behind the date, if one was used. */
+  /**
+   * `quickTarget` is the quick choice behind the date, if one was used.
+   * `time` is the 'HH:MM' picked for every item, or null to keep each item's
+   * own time (always null without `timeChoice`).
+   */
   onCopy: (
     targetDate: string,
     targetMealType: string,
-    quickTarget: CopyQuickTarget | null
+    quickTarget: CopyQuickTarget | null,
+    time: string | null
   ) => void;
   sourceMealType: string;
   /**
@@ -53,6 +61,15 @@ interface CopyFoodEntryDialogProps {
   foodName?: string;
   /** Offer "Same meal" (`KEEP_SOURCE_MEAL`) for several picked foods. */
   keepMealOption?: boolean;
+  /**
+   * Offer a time for foods: keep their own (the default) or set one. For a
+   * single food `originalTime` is its time; for several it is null.
+   */
+  timeChoice?: { originalTime: string | null; count: number };
+  /** Move the foods instead of copying them. */
+  mode?: 'copy' | 'move';
+  /** The day picked at first ('YYYY-MM-DD'); today when not given. */
+  initialDate?: string;
 }
 
 const CopyFoodEntryDialog = ({
@@ -62,11 +79,18 @@ const CopyFoodEntryDialog = ({
   sourceMealType,
   foodName,
   keepMealOption = false,
+  timeChoice,
+  mode = 'copy',
+  initialDate,
 }: CopyFoodEntryDialogProps) => {
   const { t } = useTranslation();
-  const { formatDateInUserTimezone, loggingLevel, timezone } = usePreferences();
-  const [selectedDate, setSelectedDate] = useState<Date | undefined>(
-    new Date()
+  const { formatDateInUserTimezone, loggingLevel, timezone, timeFormat } =
+    usePreferences();
+  const isMove = mode === 'move';
+  // null keeps each food's own time; 'HH:MM' logs every food at that time.
+  const [customTime, setCustomTime] = useState<string | null>(null);
+  const [selectedDate, setSelectedDate] = useState<Date | undefined>(() =>
+    initialDate ? dayToPickerDate(initialDate) : new Date()
   );
   const [selectedMealType, setSelectedMealType] =
     useState<string>(sourceMealType);
@@ -96,6 +120,12 @@ const CopyFoodEntryDialog = ({
         userHourMinute(timezone)
       );
       if (mealType) setSelectedMealType(mealType.name);
+      // Now also means the current time, shown in the time field so it can
+      // still be changed.
+      if (timeChoice) setCustomTime(clockInZone(timezone));
+    } else if (quickTarget === 'now') {
+      // Leaving Now for Today or Tomorrow drops the time Now set.
+      setCustomTime(null);
     }
     setQuickTarget(target);
   };
@@ -114,6 +144,7 @@ const CopyFoodEntryDialog = ({
     if (isOpen) {
       setSelectedMealType(sourceMealType);
       setQuickTarget(null);
+      setCustomTime(null);
     }
   }
 
@@ -131,7 +162,13 @@ const CopyFoodEntryDialog = ({
         loggingLevel,
         `Attempting to copy to date: ${formattedDate}, meal type: ${selectedMealType}`
       );
-      onCopy(formattedDate, selectedMealType, quickTarget);
+      // Without a time choice, Now keeps meaning "log at the current time".
+      const time = timeChoice
+        ? customTime
+        : quickTarget === 'now'
+          ? clockInZone(timezone)
+          : null;
+      onCopy(formattedDate, selectedMealType, quickTarget, time);
       onClose();
     } else {
       warn(loggingLevel, 'No date selected for copying.');
@@ -152,35 +189,46 @@ const CopyFoodEntryDialog = ({
       <DialogContent className="sm:max-w-[425px]">
         <DialogHeader>
           <DialogTitle>
-            {isSingleFood
-              ? t('copyFoodEntryDialog.titleFood', 'Copy {{food}}', {
+            {isMove
+              ? t('copyFoodEntryDialog.titleMove', 'Move {{food}}', {
                   food: foodName,
                 })
-              : isAllDayCopy
-                ? t('copyFoodEntryDialog.titleAll', 'Copy Entire Day')
-                : t('copyFoodEntryDialog.title', 'Copy Food Entries')}
+              : isSingleFood
+                ? t('copyFoodEntryDialog.titleFood', 'Copy {{food}}', {
+                    food: foodName,
+                  })
+                : isAllDayCopy
+                  ? t('copyFoodEntryDialog.titleAll', 'Copy Entire Day')
+                  : t('copyFoodEntryDialog.title', 'Copy Food Entries')}
           </DialogTitle>
           <DialogDescription>
-            {isSingleFood
+            {isMove
               ? t(
-                  'copyFoodEntryDialog.descriptionFood',
-                  'Log this food again now, or pick a date and meal type.'
+                  'copyFoodEntryDialog.descriptionMove',
+                  'Pick the day, meal and time to move to.'
                 )
-              : isAllDayCopy
+              : isSingleFood
                 ? t(
-                    'copyFoodEntryDialog.descriptionAll',
-                    'Select the target date to copy all food entries from this day.'
+                    'copyFoodEntryDialog.descriptionFood',
+                    'Log this food again now, or pick a date and meal type.'
                   )
-                : t(
-                    'copyFoodEntryDialog.description',
-                    'Select the target date and meal type to copy the food entries.'
-                  )}
+                : isAllDayCopy
+                  ? t(
+                      'copyFoodEntryDialog.descriptionAll',
+                      'Select the target date to copy all food entries from this day.'
+                    )
+                  : t(
+                      'copyFoodEntryDialog.description',
+                      'Select the target date and meal type to copy the food entries.'
+                    )}
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 py-4">
           <div className="grid grid-cols-4 items-center gap-4">
             <Label className="text-right">
-              {t('copyFoodEntryDialog.copyTo', 'Copy to')}
+              {isMove
+                ? t('copyFoodEntryDialog.moveTo', 'Move to')
+                : t('copyFoodEntryDialog.copyTo', 'Copy to')}
             </Label>
             <div className="col-span-3 flex flex-wrap gap-2">
               {quickTargets.map((target) => (
@@ -270,13 +318,70 @@ const CopyFoodEntryDialog = ({
               )}
             </div>
           )}
+          {timeChoice && (
+            <div className="grid grid-cols-4 items-start gap-4">
+              <Label id="copyTime-label" className="pt-1.5 text-right">
+                {t('copyFoodEntryDialog.time', 'Time')}
+              </Label>
+              <div
+                className="col-span-3 flex flex-wrap items-center gap-2"
+                role="group"
+                aria-labelledby="copyTime-label"
+              >
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={customTime === null ? 'default' : 'outline'}
+                  aria-pressed={customTime === null}
+                  onClick={() => setCustomTime(null)}
+                >
+                  {timeChoice.count > 1
+                    ? t('copyFoodEntryDialog.keepTimes', 'Keep their times')
+                    : timeChoice.originalTime
+                      ? t('copyFoodEntryDialog.keepTimeAt', 'Keep {{time}}', {
+                          time: formatTimeOfDayString(
+                            timeChoice.originalTime,
+                            timeFormat
+                          ),
+                        })
+                      : t('copyFoodEntryDialog.keepNoTime', 'No time')}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={customTime !== null ? 'default' : 'outline'}
+                  aria-pressed={customTime !== null}
+                  onClick={() =>
+                    setCustomTime(
+                      (current) =>
+                        current ??
+                        timeChoice.originalTime?.slice(0, 5) ??
+                        clockInZone(timezone)
+                    )
+                  }
+                >
+                  {t('copyFoodEntryDialog.setTime', 'Set a time')}
+                </Button>
+                {customTime !== null && (
+                  <TimeInput
+                    aria-labelledby="copyTime-label"
+                    value={customTime}
+                    onChange={(value) => value && setCustomTime(value)}
+                    className="w-36"
+                  />
+                )}
+              </div>
+            </div>
+          )}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             {t('common.cancel', 'Cancel')}
           </Button>
           <Button onClick={handleCopyClick} disabled={!selectedDate}>
-            {t('copyFoodEntryDialog.copyButton', 'Copy')}
+            {isMove
+              ? t('copyFoodEntryDialog.moveButton', 'Move')
+              : t('copyFoodEntryDialog.copyButton', 'Copy')}
           </Button>
         </DialogFooter>
       </DialogContent>
