@@ -181,7 +181,43 @@ export function buildFoodEntryMealCopyPayload<Food>(
   };
 }
 
-/** Scales an amount for "Adjust portions", kept to 3 decimals. */
+/** The largest "Adjust portions" percentage either app accepts. */
+export const MAX_PORTION_PERCENT = 1000;
+
+/**
+ * Scales an amount for "Adjust portions", kept to 3 decimals and never below
+ * 0.001: the server refuses a zero amount, or reads it as one serving.
+ */
 export function scalePortion(quantity: number, factor: number): number {
-  return Math.round(quantity * factor * 1000) / 1000;
+  return Math.max(0.001, Math.round(quantity * factor * 1000) / 1000);
+}
+
+/**
+ * Resizes a logged meal payload by `factor`. The server scales a meal's foods
+ * by its servings only when the meal knows its yield (a saved meal, or
+ * `entry_total_servings`); a meal without one (photo-logged, built by hand)
+ * keeps its foods as sent, so their amounts are scaled here too.
+ */
+export function scaleFoodEntryMealPayload<
+  Payload extends {
+    quantity?: number | null;
+    meal_template_id?: string | null;
+    entry_total_servings?: number | null;
+    foods?: readonly { quantity?: number | string | null }[] | null;
+  },
+>(payload: Payload, factor: number): Payload {
+  const quantity = scalePortion(toNumber(payload.quantity) ?? 1, factor);
+  if (payload.meal_template_id || payload.entry_total_servings) {
+    return { ...payload, quantity };
+  }
+  return {
+    ...payload,
+    quantity,
+    foods: payload.foods?.map((food) => {
+      const amount = toNumber(food.quantity);
+      return amount === undefined
+        ? food
+        : { ...food, quantity: scalePortion(amount, factor) };
+    }),
+  };
 }

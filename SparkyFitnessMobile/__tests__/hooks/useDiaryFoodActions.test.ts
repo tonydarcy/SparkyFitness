@@ -12,6 +12,8 @@ import {
   updateFoodEntryMeal,
 } from '../../src/services/api/foodEntryMealsApi';
 import type { FoodEntry } from '../../src/types/foodEntries';
+import { serverConfigsQueryKey } from '../../src/hooks/queryKeys';
+import { bumpAccountGeneration } from '../../src/offline/accountGeneration';
 import type { FoodEntryMeal } from '../../src/types/foodEntryMeals';
 import {
   createTestQueryClient,
@@ -76,6 +78,8 @@ const meal = {
   foods: [{ food_id: 'lib2', quantity: 100, unit: 'g' }],
 } as unknown as FoodEntryMeal;
 
+const server = { id: 'srv1', url: 'https://example.test' } as never;
+
 const lastToast = () =>
   (Toast.show as jest.Mock).mock.calls.at(-1)?.[0] as {
     type: string;
@@ -90,6 +94,12 @@ describe('useDiaryFoodActions', () => {
     jest.clearAllMocks();
     queryClient = createTestQueryClient();
     (getFoodEntryMealWithComponents as jest.Mock).mockResolvedValue(meal);
+    (moveFoodEntry as jest.Mock).mockResolvedValue(food);
+    (updateFoodEntryMeal as jest.Mock).mockResolvedValue(meal);
+    (deleteFoodEntry as jest.Mock).mockResolvedValue(undefined);
+    (deleteFoodEntryMeal as jest.Mock).mockResolvedValue(undefined);
+    (createFoodEntry as jest.Mock).mockResolvedValue(food);
+    queryClient.setQueryData(serverConfigsQueryKey, { activeConfig: server });
   });
 
   afterEach(() => queryClient.clear());
@@ -122,7 +132,8 @@ describe('useDiaryFoodActions', () => {
         meal_type_id: 'd',
         entry_time: '19:00',
         calories: 80,
-      })
+      }),
+      server
     );
     expect(updateFoodEntryMeal).toHaveBeenCalledWith(
       'm1',
@@ -131,7 +142,8 @@ describe('useDiaryFoodActions', () => {
         meal_type_id: 'd',
         entry_time: '19:00',
         foods: [expect.objectContaining({ food_id: 'lib2', quantity: 100 })],
-      })
+      }),
+      server
     );
     expect(lastToast()).toMatchObject({
       type: 'success',
@@ -146,14 +158,73 @@ describe('useDiaryFoodActions', () => {
         entry_date: '2026-11-29',
         meal_type_id: 'b',
         entry_time: '07:30',
-      })
+      }),
+      server
     );
     await waitFor(() =>
       expect(updateFoodEntryMeal).toHaveBeenLastCalledWith(
         'm1',
-        expect.objectContaining({ entry_date: '2026-11-29', meal_type_id: 'l' })
+        expect.objectContaining({
+          entry_date: '2026-11-29',
+          meal_type_id: 'l',
+        }),
+        server
       )
     );
+    await waitFor(() =>
+      expect(lastToast()).toMatchObject({ type: 'success', text1: 'Undone' })
+    );
+  });
+
+  test('counts a row it cannot place as failed', async () => {
+    const { result } = render();
+    const onDone = jest.fn();
+    act(() => {
+      result.current.move(
+        [food, loggedMealRow],
+        {
+          date: '2026-11-30',
+          mealTypeIdFor: (entry) => (entry.id === 'f1' ? 'd' : undefined),
+          time: null,
+        },
+        onDone
+      );
+    });
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(lastToast()).toMatchObject({
+      type: 'error',
+      text1: 'Moved 1 of 2',
+    });
+  });
+
+  test('sends nothing while the server on screen is not known', () => {
+    queryClient.setQueryData(serverConfigsQueryKey, { activeConfig: null });
+    const { result } = render();
+    let started = true;
+    act(() => {
+      started = result.current.remove([food]);
+    });
+    expect(started).toBe(false);
+    expect(deleteFoodEntry).not.toHaveBeenCalled();
+    expect(lastToast()).toMatchObject({ type: 'error' });
+  });
+
+  test('stops an Undo once another account took over', async () => {
+    const { result } = render();
+    const onDone = jest.fn();
+    act(() => {
+      result.current.remove([food], onDone);
+    });
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    bumpAccountGeneration();
+    act(() => lastToast().props?.onPress());
+    await waitFor(() =>
+      expect(lastToast()).toMatchObject({
+        type: 'error',
+        text1: 'Could not undo all of it',
+      })
+    );
+    expect(createFoodEntry).not.toHaveBeenCalled();
   });
 
   test('deletes and brings a deleted food back as a copy', async () => {
@@ -163,8 +234,8 @@ describe('useDiaryFoodActions', () => {
       result.current.remove([food, loggedMealRow], onDone);
     });
     await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(deleteFoodEntry).toHaveBeenCalledWith('f1');
-    expect(deleteFoodEntryMeal).toHaveBeenCalledWith('m1');
+    expect(deleteFoodEntry).toHaveBeenCalledWith('f1', server);
+    expect(deleteFoodEntryMeal).toHaveBeenCalledWith('m1', server);
 
     act(() => lastToast().props?.onPress());
     await waitFor(() =>
@@ -173,7 +244,8 @@ describe('useDiaryFoodActions', () => {
           food_id: 'lib1',
           entry_date: '2026-11-29',
           meal_type_id: 'b',
-        })
+        }),
+        server
       )
     );
   });
@@ -186,9 +258,15 @@ describe('useDiaryFoodActions', () => {
       result.current.scale([food, loggedMealRow], 2, onDone);
     });
     await waitFor(() => expect(onDone).toHaveBeenCalled());
+    // A meal with no yield of its own keeps its foods as sent, so they are
+    // scaled with it.
     expect(updateFoodEntryMeal).toHaveBeenCalledWith(
       'm1',
-      expect.objectContaining({ quantity: 2 })
+      expect.objectContaining({
+        quantity: 2,
+        foods: [expect.objectContaining({ quantity: 200 })],
+      }),
+      server
     );
     expect(lastToast()).toMatchObject({
       type: 'error',

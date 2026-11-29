@@ -11960,6 +11960,7 @@
     "selectAll": "Select all",
     "clear": "Clear",
     "foodsOnlyNote": "Save as meal and Family work with foods, not logged meals.",
+    "saveOnlyNote": "Save as meal works with foods, not logged meals.",
     "portionsTitle_one": "Adjust {{count}} portion",
     "portionsTitle_other": "Adjust {{count}} portions",
     "portionsHint": "Each amount is multiplied, so 50% halves it and 200% doubles it.",

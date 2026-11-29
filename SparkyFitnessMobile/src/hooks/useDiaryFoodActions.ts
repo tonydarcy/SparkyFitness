@@ -5,8 +5,12 @@ import Toast from 'react-native-toast-message';
 import {
   buildFoodEntryCopyPayload,
   buildFoodEntryMovePayload,
+  scaleFoodEntryMealPayload,
   scalePortion,
 } from '@workspace/shared';
+import { accountGeneration } from '../offline/accountGeneration';
+import type { ServerConfig } from '../services/storage';
+import { serverOnScreen } from './serverOnScreen';
 import {
   createFoodEntry,
   deleteFoodEntry,
@@ -48,10 +52,27 @@ interface StepsResult {
   undo: Step[];
 }
 
+interface StepsRun {
+  steps: Step[];
+  /** Rows that could not be turned into a step, counted as failed. */
+  skipped: number;
+  /** The account the action started for; the steps stop if it changes. */
+  generation: number;
+}
+
 /** Runs the steps in turn; one that fails does not stop the rest. */
-async function runSteps(steps: Step[]): Promise<StepsResult> {
-  const result: StepsResult = { done: 0, failed: 0, undo: [] };
-  for (const step of steps) {
+async function runSteps({
+  steps,
+  skipped,
+  generation,
+}: StepsRun): Promise<StepsResult> {
+  const result: StepsResult = { done: 0, failed: skipped, undo: [] };
+  for (const [index, step] of steps.entries()) {
+    if (accountGeneration() !== generation) {
+      // Another account took over: nothing more is sent.
+      result.failed += steps.length - index;
+      break;
+    }
     try {
       const undo = await step();
       if (undo) result.undo.push(undo);
@@ -109,91 +130,134 @@ export function useDiaryFoodActions({
     (
       steps: Step[],
       days: string[],
-      onSuccess: (result: StepsResult) => void
+      onSuccess: (result: StepsResult) => void,
+      skipped: number,
+      /** The account the steps belong to; they stop once it changes. */
+      generation: number
     ) => {
       if (inFlight.current || steps.length === 0) return false;
       inFlight.current = true;
       for (const day of days) touchedDays.current.add(day);
-      mutate(steps, {
-        onSuccess,
-        onError: () =>
-          Toast.show({
-            type: 'error',
-            text1: t('diarySelection.failed', {
-              defaultValue: 'Something went wrong',
+      mutate(
+        { steps, skipped, generation },
+        {
+          onSuccess,
+          onError: () =>
+            Toast.show({
+              type: 'error',
+              text1: t('diarySelection.failed', {
+                defaultValue: 'Something went wrong',
+              }),
+              text2: t('common.tryAgain', {
+                defaultValue: 'Please try again.',
+              }),
             }),
-            text2: t('common.tryAgain', { defaultValue: 'Please try again.' }),
-          }),
-        onSettled: () => {
-          inFlight.current = false;
-        },
-      });
+          onSettled: () => {
+            inFlight.current = false;
+          },
+        }
+      );
       return true;
     },
     [mutate, t]
   );
 
-  const undo = (steps: Step[], days: string[]) =>
-    start(steps, days, ({ failed }) =>
-      Toast.show(
-        failed > 0
-          ? {
-              type: 'error',
-              text1: t('diarySelection.undoFailed', {
-                defaultValue: 'Could not undo all of it',
-              }),
-              text2: t('diarySelection.checkDay', {
-                defaultValue: 'Check the day before trying again.',
-              }),
-            }
-          : {
-              type: 'success',
-              text1: t('diarySelection.undone', { defaultValue: 'Undone' }),
-            }
-      )
+  // An Undo keeps the account of the action it undoes, so it sends nothing
+  // once another account took over.
+  const undo = (steps: Step[], days: string[], generation: number) =>
+    start(
+      steps,
+      days,
+      ({ failed }) =>
+        Toast.show(
+          failed > 0
+            ? {
+                type: 'error',
+                text1: t('diarySelection.undoFailed', {
+                  defaultValue: 'Could not undo all of it',
+                }),
+                text2: t('diarySelection.checkDay', {
+                  defaultValue: 'Check the day before trying again.',
+                }),
+              }
+            : {
+                type: 'success',
+                text1: t('diarySelection.undone', { defaultValue: 'Undone' }),
+              }
+        ),
+      0,
+      generation
     );
+
+  /**
+   * The server and account on screen, which every request of an action and
+   * of its Undo goes to. With none known nothing is sent, and the toast says so.
+   */
+  const pinServer = (): ServerConfig | null => {
+    const server = serverOnScreen(queryClient);
+    if (!server) {
+      Toast.show({
+        type: 'error',
+        text1: t('diarySelection.failed', {
+          defaultValue: 'Something went wrong',
+        }),
+        text2: t('common.tryAgain', { defaultValue: 'Please try again.' }),
+      });
+    }
+    return server;
+  };
 
   const run = (
     steps: Step[],
+    total: number,
     days: string[],
     messages: { success: string; partial: (done: number) => string },
-    onDone?: () => void
+    onDone?: () => void,
+    generation = accountGeneration()
   ) =>
-    start(steps, days, (result) => {
-      if (result.done === 0) {
+    start(
+      steps,
+      days,
+      (result) => {
+        if (result.done === 0) {
+          Toast.show({
+            type: 'error',
+            text1: messages.partial(0),
+            text2: t('diarySelection.nothingChanged', {
+              defaultValue: 'Nothing was changed. Please try again.',
+            }),
+          });
+          return;
+        }
+        const canUndo = result.undo.length > 0;
         Toast.show({
-          type: 'error',
-          text1: messages.partial(0),
-          text2: t('diarySelection.nothingChanged', {
-            defaultValue: 'Nothing was changed. Please try again.',
-          }),
+          type: result.failed > 0 ? 'error' : 'success',
+          text1:
+            result.failed > 0
+              ? messages.partial(result.done)
+              : messages.success,
+          text2: canUndo
+            ? t('diarySelection.tapToUndo', { defaultValue: 'Tap to undo' })
+            : undefined,
+          visibilityTime: canUndo ? 6000 : undefined,
+          props: canUndo
+            ? {
+                onPress: () => {
+                  Toast.hide();
+                  undo(result.undo, days, generation);
+                },
+              }
+            : undefined,
         });
-        return;
-      }
-      const canUndo = result.undo.length > 0;
-      Toast.show({
-        type: result.failed > 0 ? 'error' : 'success',
-        text1:
-          result.failed > 0 ? messages.partial(result.done) : messages.success,
-        text2: canUndo
-          ? t('diarySelection.tapToUndo', { defaultValue: 'Tap to undo' })
-          : undefined,
-        visibilityTime: canUndo ? 6000 : undefined,
-        props: canUndo
-          ? {
-              onPress: () => {
-                Toast.hide();
-                undo(result.undo, days);
-              },
-            }
-          : undefined,
-      });
-      onDone?.();
-    });
+        onDone?.();
+      },
+      total - steps.length,
+      generation
+    );
 
   /** Puts a food back where it was, with its own snapshot. */
   const restoreFood =
-    (entry: FoodEntry, mealTypeId: string): Step =>
+    (entry: FoodEntry, mealTypeId: string, server: ServerConfig): Step =>
     () =>
       moveFoodEntry(
         entry.id,
@@ -202,11 +266,12 @@ export function useDiaryFoodActions({
           entry.entry_date,
           mealTypeId,
           timeOrOwn(entry.entry_time)
-        )
+        ),
+        server
       ).then(() => undefined);
 
   const restoreMeal =
-    (meal: FoodEntryMeal, mealTypeId: string): Step =>
+    (meal: FoodEntryMeal, mealTypeId: string, server: ServerConfig): Step =>
     () =>
       updateFoodEntryMeal(
         meal.id,
@@ -215,7 +280,8 @@ export function useDiaryFoodActions({
           meal.entry_date,
           mealTypeId,
           timeOrOwn(meal.entry_time)
-        )
+        ),
+        server
       ).then(() => undefined);
 
   const move = (
@@ -223,6 +289,8 @@ export function useDiaryFoodActions({
     target: DiaryFoodsTarget,
     onDone?: () => void
   ) => {
+    const server = pinServer();
+    if (!server) return false;
     const time = timeOrOwn(target.time);
     const steps: Step[] = entries.flatMap((entry) => {
       const mealTypeId = target.mealTypeIdFor(entry);
@@ -234,26 +302,29 @@ export function useDiaryFoodActions({
           async () => {
             await moveFoodEntry(
               entry.id,
-              buildFoodEntryMovePayload(entry, target.date, mealTypeId, time)
+              buildFoodEntryMovePayload(entry, target.date, mealTypeId, time),
+              server
             );
-            return restoreFood(entry, ownId);
+            return restoreFood(entry, ownId, server);
           },
         ];
       }
       return [
         async () => {
-          const meal = await getFoodEntryMealWithComponents(mealId);
+          const meal = await getFoodEntryMealWithComponents(mealId, server);
           await updateFoodEntryMeal(
             meal.id,
-            mealUpdate(meal, target.date, mealTypeId, time)
+            mealUpdate(meal, target.date, mealTypeId, time),
+            server
           );
-          return restoreMeal(meal, ownId);
+          return restoreMeal(meal, ownId, server);
         },
       ];
     });
     const days = [...entries.map((entry) => entry.entry_date), target.date];
     return run(
       steps,
+      entries.length,
       days,
       {
         success: t('diarySelection.moved', {
@@ -274,12 +345,14 @@ export function useDiaryFoodActions({
   };
 
   const remove = (entries: FoodEntry[], onDone?: () => void) => {
+    const server = pinServer();
+    if (!server) return false;
     const steps: Step[] = entries.map((entry) => {
       const ownId = ownMealTypeId(entry);
       const mealId = loggedMealId(entry);
       if (!mealId) {
         return async () => {
-          await deleteFoodEntry(entry.id);
+          await deleteFoodEntry(entry.id, server);
           // A deleted food comes back as a copy of itself, in the same place.
           return ownId
             ? async () => {
@@ -289,7 +362,8 @@ export function useDiaryFoodActions({
                     entry.entry_date,
                     ownId,
                     timeOrOwn(entry.entry_time)
-                  )
+                  ),
+                  server
                 );
                 return undefined;
               }
@@ -298,8 +372,8 @@ export function useDiaryFoodActions({
       }
       return async () => {
         // Read first: its foods are needed to bring it back.
-        const meal = await getFoodEntryMealWithComponents(mealId);
-        await deleteFoodEntryMeal(meal.id);
+        const meal = await getFoodEntryMealWithComponents(mealId, server);
+        await deleteFoodEntryMeal(meal.id, server);
         return ownId
           ? async () => {
               await createFoodEntryMeal(
@@ -308,7 +382,8 @@ export function useDiaryFoodActions({
                   meal.entry_date,
                   ownId,
                   timeOrOwn(meal.entry_time)
-                )
+                ),
+                server
               );
               return undefined;
             }
@@ -317,6 +392,7 @@ export function useDiaryFoodActions({
     });
     return run(
       steps,
+      entries.length,
       entries.map((entry) => entry.entry_date),
       {
         success: t('diarySelection.deleted', {
@@ -338,6 +414,8 @@ export function useDiaryFoodActions({
 
   /** Multiplies each row's amount by `factor` (a logged meal's servings). */
   const scale = (entries: FoodEntry[], factor: number, onDone?: () => void) => {
+    const server = pinServer();
+    if (!server) return false;
     const steps: Step[] = entries.flatMap((entry) => {
       const ownId = ownMealTypeId(entry);
       if (!ownId) return [];
@@ -351,41 +429,49 @@ export function useDiaryFoodActions({
               ownId,
               timeOrOwn(entry.entry_time)
             );
-            await moveFoodEntry(entry.id, {
-              ...payload,
-              quantity: scalePortion(payload.quantity, factor),
-              ...(payload.cooked_quantity != null
-                ? {
-                    cooked_quantity: scalePortion(
-                      payload.cooked_quantity,
-                      factor
-                    ),
-                  }
-                : {}),
-            });
-            return restoreFood(entry, ownId);
+            await moveFoodEntry(
+              entry.id,
+              {
+                ...payload,
+                quantity: scalePortion(payload.quantity, factor),
+                ...(payload.cooked_quantity != null
+                  ? {
+                      cooked_quantity: scalePortion(
+                        payload.cooked_quantity,
+                        factor
+                      ),
+                    }
+                  : {}),
+              },
+              server
+            );
+            return restoreFood(entry, ownId, server);
           },
         ];
       }
       return [
         async () => {
-          const meal = await getFoodEntryMealWithComponents(mealId);
+          const meal = await getFoodEntryMealWithComponents(mealId, server);
           await updateFoodEntryMeal(
             meal.id,
-            mealUpdate(
-              meal,
-              meal.entry_date,
-              ownId,
-              timeOrOwn(meal.entry_time),
-              scalePortion(Number(meal.quantity ?? 1), factor)
-            )
+            scaleFoodEntryMealPayload(
+              mealUpdate(
+                meal,
+                meal.entry_date,
+                ownId,
+                timeOrOwn(meal.entry_time)
+              ),
+              factor
+            ),
+            server
           );
-          return restoreMeal(meal, ownId);
+          return restoreMeal(meal, ownId, server);
         },
       ];
     });
     return run(
       steps,
+      entries.length,
       entries.map((entry) => entry.entry_date),
       {
         success: t('diarySelection.resized', {

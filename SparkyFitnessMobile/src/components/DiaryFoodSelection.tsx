@@ -258,8 +258,9 @@ export function useDiaryFoodSelection(
     navigation.navigate('MealAdd', {
       mode: 'create',
       initialIngredients: drafts,
+      // Named after the foods that made it in, not the ones left out.
       initialName: suggestMealNameFromFoods(
-        selectedEntries.map((entry) => entry.food_name)
+        drafts.map((draft) => draft.food_name)
       ),
     });
     endIfUnchanged(selectedIds)();
@@ -368,7 +369,7 @@ export const FoodSelectionBar: React.FC<{
   const [textPrimary, textMuted, danger] = useCSSVariable([
     '--color-text-primary',
     '--color-text-muted',
-    '--color-text-danger',
+    '--color-icon-danger',
   ]) as [string, string, string];
   if (!selection.selectionMode) return null;
   const none = selection.selectedCount === 0 || selection.isBusy;
@@ -490,10 +491,15 @@ export const FoodSelectionBar: React.FC<{
       </View>
       {selection.hasLoggedMeal && selection.selectedCount > 0 && (
         <Text className="px-2 pb-1 text-center text-[11px] text-text-muted">
-          {t('diarySelection.foodsOnlyNote', {
-            defaultValue:
-              'Save as meal and Family work with foods, not logged meals.',
-          })}
+          {selection.canCopyToFamily
+            ? t('diarySelection.foodsOnlyNote', {
+                defaultValue:
+                  'Save as meal and Family work with foods, not logged meals.',
+              })
+            : t('diarySelection.saveOnlyNote', {
+                defaultValue:
+                  'Save as meal works with foods, not logged meals.',
+              })}
         </Text>
       )}
     </View>

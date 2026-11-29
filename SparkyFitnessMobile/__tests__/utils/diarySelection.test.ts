@@ -2,6 +2,7 @@ import {
   buildFoodEntryMealCopyPayload,
   buildFoodEntryMovePayload,
   mealFoodsFromDiaryEntries,
+  scaleFoodEntryMealPayload,
   scalePortion,
   suggestMealNameFromFoods,
 } from '@workspace/shared';
@@ -81,6 +82,14 @@ describe('diary selection helpers', () => {
       serving_unit: 'slice',
       calories: 80,
     });
+
+    // A food without its nutrition is left out, never added as zero.
+    const partial = buildMealIngredientDraftsFromDiaryEntries([
+      entry(),
+      entry({ id: 'e3', protein: undefined }),
+    ]);
+    expect(partial.drafts).toHaveLength(1);
+    expect(partial.skipped).toBe(1);
   });
 
   it('suggests a meal name from the first three foods', () => {
@@ -127,5 +136,25 @@ describe('diary selection helpers', () => {
   it('scales portions to three decimals', () => {
     expect(scalePortion(2, 0.5)).toBe(1);
     expect(scalePortion(1, 1 / 3)).toBe(0.333);
+    // Never 0: the server refuses it, or reads it as one serving.
+    expect(scalePortion(0.0002, 0.5)).toBe(0.001);
+  });
+
+  it('scales the foods of a meal with no yield of its own', () => {
+    const base = {
+      quantity: 1,
+      meal_template_id: null,
+      entry_total_servings: null,
+      foods: [{ quantity: 100 }, { quantity: '2' }],
+    };
+    expect(scaleFoodEntryMealPayload(base, 0.5)).toEqual({
+      ...base,
+      quantity: 0.5,
+      foods: [{ quantity: 50 }, { quantity: 1 }],
+    });
+    // A saved meal or one with a yield: the server scales its foods.
+    expect(
+      scaleFoodEntryMealPayload({ ...base, meal_template_id: 't1' }, 2)
+    ).toEqual({ ...base, meal_template_id: 't1', quantity: 2 });
   });
 });

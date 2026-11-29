@@ -48,8 +48,9 @@ const ConvertToMealDialog = ({
   const { loggingLevel } = usePreferences();
   const picked = entries ? mealFoodsFromDiaryEntries(entries) : null;
   const [mealName, setMealName] = useState(() =>
-    entries
-      ? suggestMealNameFromFoods(entries.map((entry) => entry.food_name))
+    picked
+      ? // Named after the foods that made it in, not the ones left out.
+        suggestMealNameFromFoods(picked.foods.map((food) => food.food_name))
       : `${t(`common.${mealType}`, mealType)} - ${selectedDate}`
   );
   const [description, setDescription] = useState('');

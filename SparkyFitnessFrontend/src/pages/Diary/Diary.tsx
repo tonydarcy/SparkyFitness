@@ -954,6 +954,10 @@ const Diary = () => {
           onClose={() => setSelectionAction(null)}
           onCopy={handleCopyOrMoveSelected}
           mode={selectionAction.kind}
+          // A move starts on the day shown, so it never lands on today unseen.
+          {...(selectionAction.kind === 'move'
+            ? { initialDate: selectedDate }
+            : {})}
           timeChoice={{
             originalTime:
               selectionAction.items.length === 1
@@ -1071,7 +1075,9 @@ const Diary = () => {
       <DiarySelectionBar
         selection={selection}
         onAction={openSelectionAction}
-        showFamily={familyTargets.length > 0}
+        // The copy is sent as the signed-in person, so not while acting for
+        // someone else.
+        showFamily={!isActingOnBehalf && familyTargets.length > 0}
         busy={itemActions.isPending}
       />
 

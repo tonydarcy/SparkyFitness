@@ -183,7 +183,9 @@ export const updateFoodEntry = async (
  */
 export const moveFoodEntry = async (
   id: string,
-  payload: FoodEntryMovePayload
+  payload: FoodEntryMovePayload,
+  /** Send to this server, not whichever is active when the request goes out. */
+  serverConfig?: ServerConfig
 ): Promise<FoodEntry> =>
   apiFetch<FoodEntry>({
     endpoint: `/api/food-entries/${id}`,
@@ -191,6 +193,7 @@ export const moveFoodEntry = async (
     operation: 'move food entry',
     method: 'PUT',
     body: payload,
+    serverConfig,
   });
 
 /**

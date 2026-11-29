@@ -1,8 +1,10 @@
+import { useRef } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
   buildFoodEntryCopyPayload,
   buildFoodEntryMealCopyPayload,
+  scaleFoodEntryMealPayload,
   buildFoodEntryMovePayload,
   scalePortion,
 } from '@workspace/shared';
@@ -51,8 +53,15 @@ interface StepsResult {
  * Runs the steps one at a time. One that fails does not stop the rest, so a
  * single bad row never leaves the others half done.
  */
-async function runSteps(steps: Step[]): Promise<StepsResult> {
-  const result: StepsResult = { done: 0, failed: 0, undo: [] };
+async function runSteps({
+  steps,
+  skipped,
+}: {
+  steps: Step[];
+  /** Rows that could not be turned into a step, counted as failed. */
+  skipped: number;
+}): Promise<StepsResult> {
+  const result: StepsResult = { done: 0, failed: skipped, undo: [] };
   for (const step of steps) {
     try {
       const undo = await step();
@@ -89,80 +98,100 @@ export function useDiaryItemActions({
     onSettled: () => invalidate(),
   });
 
+  // isPending updates a render late, so a quick double click (on Undo too)
+  // could run an action twice. The ref blocks a second one until it settles.
+  const inFlight = useRef(false);
+  const settle = () => {
+    inFlight.current = false;
+  };
+
   const undo = (steps: Step[]) => {
-    mutation.mutate(steps, {
-      onSuccess: ({ failed }) =>
-        toast(
-          failed > 0
-            ? {
-                title: t(
-                  'diary.selection.undoFailed',
-                  'Could not undo all of it'
-                ),
-                description: t(
-                  'diary.selection.checkDay',
-                  'Check the day before trying again.'
-                ),
-                variant: 'destructive',
-              }
-            : { title: t('diary.selection.undone', 'Undone') }
-        ),
-    });
+    if (inFlight.current) return;
+    inFlight.current = true;
+    mutation.mutate(
+      { steps, skipped: 0 },
+      {
+        onSettled: settle,
+        onSuccess: ({ failed }) =>
+          toast(
+            failed > 0
+              ? {
+                  title: t(
+                    'diary.selection.undoFailed',
+                    'Could not undo all of it'
+                  ),
+                  description: t(
+                    'diary.selection.checkDay',
+                    'Check the day before trying again.'
+                  ),
+                  variant: 'destructive',
+                }
+              : { title: t('diary.selection.undone', 'Undone') }
+          ),
+      }
+    );
   };
 
   const run = (
     steps: Step[],
     messages: { success: string; partial: (done: number) => string },
-    onDone?: () => void
+    onDone?: () => void,
+    total = steps.length
   ) => {
-    mutation.mutate(steps, {
-      onSuccess: (result) => {
-        if (result.done === 0) {
+    if (inFlight.current || steps.length === 0) return;
+    inFlight.current = true;
+    mutation.mutate(
+      { steps, skipped: total - steps.length },
+      {
+        onSettled: settle,
+        onSuccess: (result) => {
+          if (result.done === 0) {
+            toast({
+              title: messages.partial(0),
+              description: t(
+                'diary.selection.tryAgain',
+                'Nothing was changed. Please try again.'
+              ),
+              variant: 'destructive',
+            });
+            return;
+          }
           toast({
-            title: messages.partial(0),
-            description: t(
-              'diary.selection.tryAgain',
-              'Nothing was changed. Please try again.'
-            ),
-            variant: 'destructive',
+            title:
+              result.failed > 0
+                ? messages.partial(result.done)
+                : messages.success,
+            ...(result.failed > 0
+              ? {
+                  description: t(
+                    'diary.selection.checkDay',
+                    'Check the day before trying again.'
+                  ),
+                  variant: 'destructive' as const,
+                }
+              : {}),
+            ...(result.undo.length > 0
+              ? {
+                  action: (
+                    <ToastAction
+                      altText={t('diary.selection.undo', 'Undo')}
+                      onClick={() => undo(result.undo)}
+                    >
+                      {t('diary.selection.undo', 'Undo')}
+                    </ToastAction>
+                  ),
+                }
+              : {}),
           });
-          return;
-        }
-        toast({
-          title:
-            result.failed > 0
-              ? messages.partial(result.done)
-              : messages.success,
-          ...(result.failed > 0
-            ? {
-                description: t(
-                  'diary.selection.checkDay',
-                  'Check the day before trying again.'
-                ),
-                variant: 'destructive' as const,
-              }
-            : {}),
-          ...(result.undo.length > 0
-            ? {
-                action: (
-                  <ToastAction
-                    altText={t('diary.selection.undo', 'Undo')}
-                    onClick={() => undo(result.undo)}
-                  >
-                    {t('diary.selection.undo', 'Undo')}
-                  </ToastAction>
-                ),
-              }
-            : {}),
-        });
-        onDone?.();
-      },
-      onError: () =>
-        toast({
-          title: t('diary.selection.failed', 'Something went wrong'),
-          variant: 'destructive',
-        }),
-    });
+          onDone?.();
+        },
+        onError: () =>
+          toast({
+            title: t('diary.selection.failed', 'Something went wrong'),
+            variant: 'destructive',
+          }),
+      }
+    );
   };
 
   /** Puts a food back where it was, with its own snapshot. */
@@ -218,11 +247,12 @@ export function useDiaryItemActions({
       return [
         async () => {
           const meal = await getFoodEntryMealWithComponents(item.entry.id);
-          await createFoodEntryMeal(
-            buildFoodEntryMealCopyPayload(meal, target.date, mealTypeId, {
+          await createFoodEntryMeal({
+            ...buildFoodEntryMealCopyPayload(meal, target.date, mealTypeId, {
               entryTime: time,
-            })
-          );
+            }),
+            user_id: userId,
+          });
           return undefined;
         },
       ];
@@ -239,7 +269,8 @@ export function useDiaryItemActions({
             total: items.length,
           }),
       },
-      onDone
+      onDone,
+      items.length
     );
   };
 
@@ -290,7 +321,8 @@ export function useDiaryItemActions({
             total: items.length,
           }),
       },
-      onDone
+      onDone,
+      items.length
     );
   };
 
@@ -324,11 +356,13 @@ export function useDiaryItemActions({
         await deleteFoodEntryMeal(meal.id);
         return ownId
           ? async () => {
-              await createFoodEntryMeal(
-                buildFoodEntryMealCopyPayload(meal, meal.entry_date, ownId, {
+              // Back into the diary it was deleted from.
+              await createFoodEntryMeal({
+                ...buildFoodEntryMealCopyPayload(meal, meal.entry_date, ownId, {
                   entryTime: entryTime(meal.entry_time),
-                })
-              );
+                }),
+                ...(userId ? { user_id: userId } : {}),
+              });
               return undefined;
             }
           : undefined;
@@ -346,7 +380,8 @@ export function useDiaryItemActions({
             total: items.length,
           }),
       },
-      onDone
+      onDone,
+      items.length
     );
   };
 
@@ -386,10 +421,12 @@ export function useDiaryItemActions({
           const meal = await getFoodEntryMealWithComponents(item.entry.id);
           await updateFoodEntryMeal(
             meal.id,
-            buildFoodEntryMealCopyPayload(meal, meal.entry_date, ownId, {
-              entryTime: entryTime(meal.entry_time),
-              quantity: scalePortion(Number(meal.quantity ?? 1), factor),
-            })
+            scaleFoodEntryMealPayload(
+              buildFoodEntryMealCopyPayload(meal, meal.entry_date, ownId, {
+                entryTime: entryTime(meal.entry_time),
+              }),
+              factor
+            )
           );
           return restoreMeal(meal, ownId);
         },
@@ -408,7 +445,8 @@ export function useDiaryItemActions({
             { done, total: items.length }
           ),
       },
-      onDone
+      onDone,
+      items.length
     );
   };
 

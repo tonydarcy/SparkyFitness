@@ -233,6 +233,8 @@ export interface FoodEntryMealCreateData {
   unit: string;
   entry_total_servings?: number | null;
   foods: MealFood[];
+  /** The diary to log into, when it is not the signed-in person's own. */
+  user_id?: string;
 }
 
 export interface FoodEntryMealUpdateData {

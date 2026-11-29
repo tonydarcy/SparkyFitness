@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { foodEntryCopyToUserFingerprint } from '@workspace/shared';
@@ -6,6 +7,7 @@ import type { FoodEntry } from '@/types/food';
 import { useAuth } from '@/hooks/useAuth';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { useFamilyAccess } from '@/hooks/Settings/useFamilyAccess';
+import { useDiaryInvalidation } from '@/hooks/useInvalidateKeys';
 
 /**
  * Family members whose diary this person may copy food into or out of: an
@@ -47,10 +49,15 @@ export function useFamilyCopyTargets() {
 
 /**
  * Copies picked diary foods into a family member's diary, one request per
- * target meal (`groups` maps a meal type id to its foods).
+ * target meal (`groups` maps a meal type name to its foods; the server looks
+ * the name up among the family member's meal types). A group that
+ * already went through is remembered, so a retry after a partial failure
+ * never copies it twice; the diary is refreshed whether or not all landed.
  */
 export function useCopyFoodsToFamilyMutation(onSuccess: () => void) {
   const { t } = useTranslation();
+  const invalidateDiary = useDiaryInvalidation();
+  const copied = useRef(new Set<string>());
   return useMutation({
     mutationFn: async ({
       familyUserId,
@@ -64,6 +71,14 @@ export function useCopyFoodsToFamilyMutation(onSuccess: () => void) {
       groups: Map<string, FoodEntry[]>;
     }) => {
       for (const [targetMealType, group] of groups) {
+        const key = [
+          familyUserId,
+          sourceDate,
+          targetDate,
+          targetMealType,
+          ...group.map((entry) => `${entry.id}:${entry.quantity}`),
+        ].join('|');
+        if (copied.current.has(key)) continue;
         await copySelectedFoodEntriesToUser({
           familyUserId,
           sourceDate,
@@ -75,9 +90,11 @@ export function useCopyFoodsToFamilyMutation(onSuccess: () => void) {
             sourceFingerprint: foodEntryCopyToUserFingerprint(entry),
           })),
         });
+        copied.current.add(key);
       }
     },
     onSuccess,
+    onSettled: invalidateDiary,
     meta: {
       successMessage: t(
         'diary.familyCopy.success',
@@ -85,7 +102,7 @@ export function useCopyFoodsToFamilyMutation(onSuccess: () => void) {
       ),
       errorMessage: t(
         'diary.familyCopy.error',
-        'Could not copy the foods. If the day changed, check it and try again.'
+        'Could not copy all the foods. Any meal that went through is not copied again when you try again.'
       ),
     },
   });

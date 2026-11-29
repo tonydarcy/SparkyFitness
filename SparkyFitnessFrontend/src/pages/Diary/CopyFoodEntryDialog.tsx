@@ -68,6 +68,8 @@ interface CopyFoodEntryDialogProps {
   timeChoice?: { originalTime: string | null; count: number };
   /** Move the foods instead of copying them. */
   mode?: 'copy' | 'move';
+  /** The day picked at first ('YYYY-MM-DD'); today when not given. */
+  initialDate?: string;
 }
 
 const CopyFoodEntryDialog = ({
@@ -79,6 +81,7 @@ const CopyFoodEntryDialog = ({
   keepMealOption = false,
   timeChoice,
   mode = 'copy',
+  initialDate,
 }: CopyFoodEntryDialogProps) => {
   const { t } = useTranslation();
   const { formatDateInUserTimezone, loggingLevel, timezone, timeFormat } =
@@ -86,8 +89,8 @@ const CopyFoodEntryDialog = ({
   const isMove = mode === 'move';
   // null keeps each food's own time; 'HH:MM' logs every food at that time.
   const [customTime, setCustomTime] = useState<string | null>(null);
-  const [selectedDate, setSelectedDate] = useState<Date | undefined>(
-    new Date()
+  const [selectedDate, setSelectedDate] = useState<Date | undefined>(() =>
+    initialDate ? dayToPickerDate(initialDate) : new Date()
   );
   const [selectedMealType, setSelectedMealType] =
     useState<string>(sourceMealType);
@@ -120,6 +123,9 @@ const CopyFoodEntryDialog = ({
       // Now also means the current time, shown in the time field so it can
       // still be changed.
       if (timeChoice) setCustomTime(clockInZone(timezone));
+    } else if (quickTarget === 'now') {
+      // Leaving Now for Today or Tomorrow drops the time Now set.
+      setCustomTime(null);
     }
     setQuickTarget(target);
   };

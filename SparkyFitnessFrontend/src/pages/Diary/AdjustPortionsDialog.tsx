@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { MAX_PORTION_PERCENT } from '@workspace/shared';
 import {
   Dialog,
   DialogContent,
@@ -31,7 +32,11 @@ const AdjustPortionsDialog = ({
   // Kept as a percentage: "75 %" reads more plainly than "× 0.75".
   // Nothing is picked at first, so Apply never resizes by a default.
   const [percent, setPercent] = useState<number | undefined>(undefined);
-  const valid = percent !== undefined && percent > 0 && percent !== 100;
+  const valid =
+    percent !== undefined &&
+    percent > 0 &&
+    percent <= MAX_PORTION_PERCENT &&
+    percent !== 100;
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>

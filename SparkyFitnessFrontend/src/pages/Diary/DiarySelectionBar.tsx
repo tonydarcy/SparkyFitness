@@ -153,10 +153,15 @@ const DiarySelectionBar = ({
       </div>
       {hasLoggedMeal && (
         <p className="mt-1 text-center text-xs text-muted-foreground">
-          {t(
-            'diary.selection.mealsNote',
-            'Save as meal and Family work with foods, not logged meals.'
-          )}
+          {showFamily
+            ? t(
+                'diary.selection.mealsNote',
+                'Save as meal and Family work with foods, not logged meals.'
+              )
+            : t(
+                'diary.selection.saveOnlyNote',
+                'Save as meal works with foods, not logged meals.'
+              )}
         </p>
       )}
     </div>,

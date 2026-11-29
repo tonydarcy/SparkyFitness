@@ -34,21 +34,13 @@ import CalendarSheet, {
 import TimeSheet, { type TimeSheetRef } from '../components/TimeSheet';
 import MarkdownNotesField from '../components/MarkdownNotesField';
 import { NoteMarkdown } from '../components/NoteMarkdown';
-import {
-  clockInZone,
-  isCookedWeightUnit,
-  toHourMinute,
-} from '@workspace/shared';
+import { isCookedWeightUnit, toHourMinute } from '@workspace/shared';
 import CookedWeightSection, {
   type CookedWeightResult,
 } from '../components/CookedWeightSection';
 import { formatTimeLabel } from '../utils/entryTimeDisplay';
 import { usableFoodImages } from '../utils/foodImages';
-import {
-  normalizeDate,
-  formatDateLabel,
-  getDeviceTimezone,
-} from '../utils/dateUtils';
+import { normalizeDate, formatDateLabel } from '../utils/dateUtils';
 import { getLocalizedMealLabel } from '../constants/meals';
 import {
   useMealTypes,
@@ -1691,7 +1683,10 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
                 normalizeDate(entry.entry_date),
                 entry.meal_type_id ?? null,
                 entry.meal_type,
-                { foodName: entry.food_name ?? '' }
+                {
+                  foodName: entry.food_name ?? '',
+                  originalTime: entry.entry_time ?? null,
+                }
               )
             }
             accessibilityRole="button"
@@ -1728,18 +1723,16 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
         <CopyMealSheet
           ref={copySheetRef}
           isPending={isCopyPending}
-          onCopy={([payload], { targetMealTypeId, quickTarget }) => {
+          onCopy={([payload], { targetMealTypeId, time }) => {
             // A single food is always copied to one day and one meal.
             if (!payload || !targetMealTypeId) return;
             copyFood({
               entry,
               targetDate: payload.targetDate,
               targetMealTypeId,
-              // "Now" logs the copy at the current time; any other target
-              // keeps the time of day the food was first logged at.
-              ...(quickTarget === 'now'
-                ? { entryTime: clockInZone(getDeviceTimezone()) }
-                : {}),
+              // The time picked in the sheet ("Now" sets it to now); with
+              // none, the copy keeps the time the food was first logged at.
+              ...(time ? { entryTime: time } : {}),
             });
           }}
         />

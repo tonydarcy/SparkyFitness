@@ -1,4 +1,10 @@
-import { forwardRef, useImperativeHandle, useRef, useState } from 'react';
+import {
+  forwardRef,
+  useCallback,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, TouchableOpacity, View } from 'react-native';
 import {
@@ -7,12 +13,16 @@ import {
   BottomSheetView,
 } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
+import { MAX_PORTION_PERCENT } from '@workspace/shared';
 import Button from './ui/Button';
-import { sheetContainer, useSheetBackdrop } from './ui/sheetChrome';
+import {
+  sheetContainer,
+  useSheetBackdrop,
+  useSheetHardwareBack,
+} from './ui/sheetChrome';
 import { parseDecimalInput } from '../utils/numericInput';
 
 const PORTION_PRESETS = [50, 75, 150, 200];
-const MAX_PERCENT = 1000;
 
 export interface AdjustPortionsSheetRef {
   present: (count: number) => void;
@@ -54,9 +64,21 @@ const AdjustPortionsSheet = forwardRef<
   const valid =
     Number.isFinite(percent) &&
     percent > 0 &&
-    percent <= MAX_PERCENT &&
+    percent <= MAX_PORTION_PERCENT &&
     percent !== 100;
   const renderBackdrop = useSheetBackdrop();
+
+  // Android Back closes the sheet instead of leaving the Diary. Set from both
+  // onAnimate and onChange (onAnimate can be dropped), cleared in onDismiss.
+  const [isOpen, setIsOpen] = useState(false);
+  const handleAnimate = useCallback((_from: number, toIndex: number) => {
+    if (toIndex >= 0) setIsOpen(true);
+  }, []);
+  const handleChange = useCallback((index: number) => {
+    if (index >= 0) setIsOpen(true);
+  }, []);
+  const handleDismiss = useCallback(() => setIsOpen(false), []);
+  useSheetHardwareBack(isOpen, () => bottomSheetRef.current?.dismiss());
 
   return (
     <BottomSheetModal
@@ -69,6 +91,9 @@ const AdjustPortionsSheet = forwardRef<
       backdropComponent={renderBackdrop}
       backgroundStyle={{ backgroundColor: surfaceBg }}
       handleIndicatorStyle={{ backgroundColor: textMuted }}
+      onAnimate={handleAnimate}
+      onChange={handleChange}
+      onDismiss={handleDismiss}
     >
       <BottomSheetView className="px-5 pb-safe-or-8">
         <Text className="text-lg font-semibold text-text-primary text-center">

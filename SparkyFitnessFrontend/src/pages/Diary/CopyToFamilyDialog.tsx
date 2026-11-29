@@ -55,11 +55,11 @@ const CopyToFamilyDialog = ({
   const [mealChoice, setMealChoice] = useState(KEEP_MEAL);
   const familyUserId = memberId ?? members[0]?.userId ?? null;
 
-  const mealTypeIdOf = (entry: FoodEntry) =>
-    entry.meal_type_id ??
-    mealTypes.find(
-      (mt) => mt.name.toLowerCase() === entry.meal_type.toLowerCase()
-    )?.id;
+  // The server finds the meal among the family member's own meal types, so
+  // it is sent by name: a custom meal's id exists only in this diary.
+  const mealNameOf = (entry: FoodEntry) =>
+    mealTypes.find((mt) => mt.id === entry.meal_type_id)?.name ??
+    entry.meal_type;
 
   const copy = useCopyFoodsToFamilyMutation(() => {
     onCopied();
@@ -69,10 +69,12 @@ const CopyToFamilyDialog = ({
     if (!familyUserId) return;
     const groups = new Map<string, FoodEntry[]>();
     for (const entry of entries) {
-      const mealId =
-        mealChoice === KEEP_MEAL ? mealTypeIdOf(entry) : mealChoice;
-      if (!mealId) continue;
-      groups.set(mealId, [...(groups.get(mealId) ?? []), entry]);
+      const mealName =
+        mealChoice === KEEP_MEAL
+          ? mealNameOf(entry)
+          : mealTypes.find((mt) => mt.id === mealChoice)?.name;
+      if (!mealName) continue;
+      groups.set(mealName, [...(groups.get(mealName) ?? []), entry]);
     }
     copy.mutate({ familyUserId, sourceDate, targetDate, groups });
   };

@@ -40,6 +40,8 @@ export function useDiarySelection(
     date: string;
     keys: ReadonlySet<string>;
   } | null>(null);
+  // Moving to another day drops the picks, so they never come back.
+  if (selection && selection.date !== date) setSelection(null);
   const keys = selection?.date === date ? selection.keys : undefined;
 
   const allItems = useMemo<DiaryItem[]>(
