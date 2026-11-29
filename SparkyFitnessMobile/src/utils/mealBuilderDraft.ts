@@ -3,6 +3,8 @@ import type { FoodEntryMealFood } from '../types/foodEntryMeals';
 import type { FoodItem } from '../types/foods';
 import type { FoodDisplayValues } from './foodDetails';
 import { toFiniteNumber } from './numericInput';
+import { mealFoodsFromDiaryEntries } from '@workspace/shared';
+import type { FoodEntry } from '../types/foodEntries';
 
 interface BuildMealIngredientDraftInput {
   foodId: string;
@@ -198,4 +200,28 @@ export function buildMealIngredientDraftFromMealFood(
     vitamin_c: food.vitamin_c,
     custom_nutrients: food.custom_nutrients,
   });
+}
+
+/**
+ * Meal builder ingredients for picked diary foods, each with its own amount
+ * and nutrition snapshot. Foods no longer in the library cannot be meal
+ * ingredients, so they are left out and counted in `skipped`.
+ */
+export function buildMealIngredientDraftsFromDiaryEntries(
+  entries: readonly FoodEntry[]
+): { drafts: MealIngredientDraft[]; skipped: number } {
+  const { foods, skipped } = mealFoodsFromDiaryEntries(entries);
+  const drafts = foods.map(({ brand_name, ...food }) =>
+    normalizeMealIngredientDraft({
+      ...food,
+      brand: brand_name ?? null,
+      serving_size: food.serving_size ?? 1,
+      serving_unit: food.serving_unit ?? food.unit,
+      calories: food.calories ?? 0,
+      protein: food.protein ?? 0,
+      carbs: food.carbs ?? 0,
+      fat: food.fat ?? 0,
+    })
+  );
+  return { drafts, skipped };
 }

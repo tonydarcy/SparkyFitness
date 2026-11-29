@@ -131,7 +131,7 @@ type DiaryScreenProps = CompositeScreenProps<
 
 const NO_FOOD_ENTRIES: FoodEntry[] = [];
 /** Room kept under the list for the floating Cancel / Copy bar. */
-const SELECTION_BAR_CLEARANCE = 64;
+const SELECTION_BAR_CLEARANCE = 128;
 
 const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
   const { t, i18n: translationI18n } = useTranslation();

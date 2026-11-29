@@ -37,14 +37,19 @@ const FamilyMembersScreen: React.FC<FamilyMembersScreenProps> = ({
   const recipients = copySource
     ? users.filter((user) => canCopyFamilyDiary(user))
     : users;
-  const sourceEntries = copySource
-    ? filterFoodEntriesByMealTypeId(
-        source.data?.foodEntries ?? [],
-        copySource.mealTypeId,
-        copySource.mealTypeName,
-        ownMealTypes.mealTypes
+  const pickedIds = copySource?.entryIds ? new Set(copySource.entryIds) : null;
+  const sourceEntries = pickedIds
+    ? (source.data?.foodEntries ?? []).filter((entry) =>
+        pickedIds.has(entry.id)
       )
-    : [];
+    : copySource
+      ? filterFoodEntriesByMealTypeId(
+          source.data?.foodEntries ?? [],
+          copySource.mealTypeId,
+          copySource.mealTypeName,
+          ownMealTypes.mealTypes
+        )
+      : [];
   const loadingSource =
     Boolean(copySource) && (source.isLoading || ownMealTypes.isLoading);
   const sourceFailed =
@@ -148,6 +153,7 @@ const FamilyMembersScreen: React.FC<FamilyMembersScreenProps> = ({
                       ...copySource,
                       familyUser: item,
                       direction: 'to-family',
+                      ...(pickedIds ? { selectedOnly: true } : {}),
                       sourceEntries,
                       selectedEntryIds: sourceEntries.map((entry) => entry.id),
                     });

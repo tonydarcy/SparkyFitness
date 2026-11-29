@@ -29,7 +29,8 @@ const AdjustPortionsDialog = ({
 }: AdjustPortionsDialogProps) => {
   const { t } = useTranslation();
   // Kept as a percentage: "75 %" reads more plainly than "× 0.75".
-  const [percent, setPercent] = useState<number | undefined>(50);
+  // Nothing is picked at first, so Apply never resizes by a default.
+  const [percent, setPercent] = useState<number | undefined>(undefined);
   const valid = percent !== undefined && percent > 0 && percent !== 100;
 
   return (

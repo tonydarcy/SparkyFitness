@@ -83,6 +83,8 @@ export function useDiarySelection(
     [update]
   );
 
+  const end = useCallback(() => setSelection(null), []);
+
   const allSelected = allItems.length > 0 && items.length === allItems.length;
 
   return {
@@ -106,7 +108,7 @@ export function useDiarySelection(
       }),
     allSelected,
     start: () => setSelection({ date, keys: new Set() }),
-    end: () => setSelection(null),
+    end,
     items,
     endFor: (picked) => {
       const pickedKeys = picked.map((item) => keyOf(item.kind, item.entry.id));

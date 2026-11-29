@@ -12,6 +12,8 @@ export interface FamilyCopySource {
   sourceDate: string;
   mealTypeId: string | null;
   mealTypeName: string;
+  /** Foods picked in the diary; when set, only these are offered. */
+  entryIds?: string[];
 }
 
 export type {

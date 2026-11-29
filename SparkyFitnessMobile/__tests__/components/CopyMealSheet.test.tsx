@@ -277,7 +277,11 @@ describe('CopyMealSheet', () => {
           targetMealType: 'Brunch',
         },
       ],
-      { targetMealTypeId: 'brunch-id', quickTarget: 'now' }
+      {
+        targetMealTypeId: 'brunch-id',
+        quickTarget: 'now',
+        time: expect.stringMatching(/^\d\d:\d\d$/),
+      }
     );
   });
 
@@ -304,7 +308,7 @@ describe('CopyMealSheet', () => {
           targetMealType: '',
         },
       ],
-      { targetMealTypeId: null, quickTarget: 'tomorrow' }
+      { targetMealTypeId: null, quickTarget: 'tomorrow', time: null }
     );
   });
 
@@ -331,7 +335,7 @@ describe('CopyMealSheet', () => {
           targetMealType: 'Brunch',
         },
       ],
-      { targetMealTypeId: 'brunch-id', quickTarget: null }
+      { targetMealTypeId: 'brunch-id', quickTarget: null, time: null }
     );
   });
 
@@ -348,7 +352,7 @@ describe('CopyMealSheet', () => {
     fireEvent.press(view.getByLabelText('Copy'));
     expect(onCopy).toHaveBeenCalledWith(
       [expect.objectContaining({ targetMealType: 'Breakfast' })],
-      { targetMealTypeId: 'breakfast-id', quickTarget: null }
+      { targetMealTypeId: 'breakfast-id', quickTarget: null, time: null }
     );
   });
 
@@ -369,7 +373,11 @@ describe('CopyMealSheet', () => {
     fireEvent.press(view.getByLabelText('Copy'));
     expect(onCopy).toHaveBeenCalledWith(
       [expect.objectContaining({ targetDate: getTodayDate() })],
-      { targetMealTypeId: 'brunch-id', quickTarget: 'now' }
+      {
+        targetMealTypeId: 'brunch-id',
+        quickTarget: 'now',
+        time: expect.stringMatching(/^\d\d:\d\d$/),
+      }
     );
   });
 
@@ -382,7 +390,7 @@ describe('CopyMealSheet', () => {
     const twoDaysAfter = addDays(sourceDate, 2);
     act(() => ref.current?.present(sourceDate, 'brunch-id', 'Brunch'));
 
-    const picker = view.UNSAFE_getByType(DateTimePicker);
+    const picker = view.UNSAFE_getAllByType(DateTimePicker)[0];
     act(() =>
       picker.props.onChange({
         dates: [
@@ -400,7 +408,7 @@ describe('CopyMealSheet', () => {
         expect.objectContaining({ targetDate: dayAfter }),
         expect.objectContaining({ targetDate: twoDaysAfter }),
       ],
-      { targetMealTypeId: 'brunch-id', quickTarget: null }
+      { targetMealTypeId: 'brunch-id', quickTarget: null, time: null }
     );
   });
 
@@ -412,7 +420,9 @@ describe('CopyMealSheet', () => {
         foodName: 'Flat white',
       })
     );
-    expect(view.UNSAFE_getByType(DateTimePicker).props.mode).toBe('single');
+    expect(view.UNSAFE_getAllByType(DateTimePicker)[0].props.mode).toBe(
+      'single'
+    );
     expect(
       view.queryByText('Tap more days to copy to each of them.')
     ).toBeNull();

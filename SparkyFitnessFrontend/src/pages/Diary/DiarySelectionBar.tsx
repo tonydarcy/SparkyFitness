@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -38,7 +39,23 @@ const DiarySelectionBar = ({
   busy = false,
 }: DiarySelectionBarProps) => {
   const { t } = useTranslation();
-  if (!selection.selecting) return null;
+  const { selecting, end } = selection;
+
+  // Escape leaves select mode, unless it is closing a dialog on top.
+  useEffect(() => {
+    if (!selecting) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) {
+        return;
+      }
+      end();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [selecting, end]);
+
+  if (!selecting) return null;
 
   const count = selection.items.length;
   const hasLoggedMeal = selection.items.some(

@@ -55,6 +55,7 @@ const FamilyCopyReviewScreen: React.FC<FamilyCopyReviewScreenProps> = ({
     mealTypeName,
     sourceEntries,
     selectedEntryIds: initialSelectedEntryIds,
+    selectedOnly = false,
     direction = 'from-family',
   } = route.params;
   const toFamily = direction === 'to-family';
@@ -227,11 +228,11 @@ const FamilyCopyReviewScreen: React.FC<FamilyCopyReviewScreenProps> = ({
     const sourceFingerprint = copyFingerprintFor(
       toFamily ? 'to-user' : undefined
     );
-    const request = isUnchangedWholeMeal(
-      sourceEntries,
-      selectedIds,
-      quantitiesById
-    )
+    // Foods picked across meals in the diary always go as a selection.
+    const wholeMeal =
+      !selectedOnly &&
+      isUnchangedWholeMeal(sourceEntries, selectedIds, quantitiesById);
+    const request = wholeMeal
       ? {
           kind: 'whole' as const,
           payload: {
