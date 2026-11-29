@@ -146,6 +146,17 @@ interface LoggedMealInput {
   _clientMealModelVersion?: number;
   /** Replay key from the mobile offline queue; a repeat logs nothing new. */
   client_id?: string | null;
+  /**
+   * Photos for this logged meal, used instead of the template's. Undo and
+   * copy send the source meal's own photos so they come back with it.
+   */
+  images?: string[] | null;
+  /**
+   * Keep each food's stored nutrition (from `foods`) instead of reloading it
+   * from the library, like an edit does. Undo and copy set it so a food since
+   * deleted from the library, or changed there, is kept as it was logged.
+   */
+  keep_food_snapshots?: boolean;
 }
 
 /**
@@ -2600,6 +2611,21 @@ async function createFoodEntryMeal(
       }
     }
 
+    // Resolved before the transaction: a bad row fails the request with
+    // nothing written. Nested meal components still go through the library.
+    const keptFoods =
+      mealData.keep_food_snapshots && mealData.foods?.length
+        ? await prepareLoggedMealFoods(
+            validateLoggedMealFoods(
+              mealData.foods.filter((f) => f.item_type !== 'meal')
+            ),
+            authenticatedUserId
+          )
+        : null;
+    if (keptFoods) {
+      foodsToProcess = mealData.foods!.filter((f) => f.item_type === 'meal');
+    }
+
     const portion = await resolveLoggedMealPortion(
       {
         meal_template_id: mealData.meal_template_id,
@@ -2639,6 +2665,7 @@ async function createFoodEntryMeal(
             legacy_serving_unit_math: useLegacyServingMath,
             entry_total_servings: portion.totalServings,
             client_id: mealData.client_id ?? null,
+            images: mealData.images ?? null,
           },
           actingUserId
         );
@@ -2662,6 +2689,22 @@ async function createFoodEntryMeal(
           foodEntryMealId: newFoodEntryMeal.id,
         }
       );
+      for (const { foodItem, food_id, variant_id, snapshot } of keptFoods ??
+        []) {
+        entriesToCreate.push({
+          user_id: newFoodEntryMeal.user_id,
+          created_by_user_id: actingUserId,
+          food_id,
+          meal_type_id: newFoodEntryMeal.meal_type_id,
+          quantity: Number(foodItem.quantity ?? 0) * portion.multiplier,
+          unit: foodItem.unit,
+          variant_id,
+          entry_date: mealData.entry_date ?? '',
+          entry_time: newFoodEntryMeal.entry_time ?? null,
+          food_entry_meal_id: newFoodEntryMeal.id,
+          ...snapshot,
+        });
+      }
       if (entriesToCreate.length > 0) {
         await foodRepository.bulkCreateFoodEntries(
           entriesToCreate,
@@ -2734,6 +2777,133 @@ async function getFoodEntryMealMeta(
   };
 }
 
+/**
+ * Checks and normalizes the numbers sent with a logged meal's foods. Request
+ * bodies can contain malformed snapshot data, so this runs before any write.
+ */
+function validateLoggedMealFoods(foods: MealFoodInput[] | undefined) {
+  const numericFoodFields = [
+    'quantity',
+    'serving_size',
+    'calories',
+    'protein',
+    'carbs',
+    'fat',
+    'saturated_fat',
+    'polyunsaturated_fat',
+    'monounsaturated_fat',
+    'trans_fat',
+    'cholesterol',
+    'sodium',
+    'potassium',
+    'dietary_fiber',
+    'sugars',
+    'vitamin_a',
+    'vitamin_c',
+    'calcium',
+    'iron',
+    'caffeine_mg',
+    'water_ml',
+    'alcohol_g',
+  ] as const;
+  const validatedFoods = foods?.map((foodItem) => {
+    const validatedFood = { ...foodItem };
+    for (const field of numericFoodFields) {
+      const value = foodItem[field];
+      if (value === undefined || value === null) continue;
+      if (
+        (typeof value !== 'number' && typeof value !== 'string') ||
+        (typeof value === 'string' && value.trim() === '') ||
+        !Number.isFinite(Number(value)) ||
+        Number(value) < 0 ||
+        (field === 'serving_size' && Number(value) <= 0)
+      ) {
+        const error: Error & { statusCode?: number } = new Error(
+          `Food item ${field} must be a finite ${field === 'serving_size' ? 'positive number' : 'nonnegative number'}.`
+        );
+        error.statusCode = 400;
+        throw error;
+      }
+      validatedFood[field] = Number(value);
+    }
+    return validatedFood;
+  });
+  return validatedFoods;
+}
+
+/**
+ * Resolves each food of a logged meal before any write: its own stored
+ * nutrition when the client sent it (kept even after the library food was
+ * deleted or changed), else the library variant. Never silently drops a row.
+ */
+async function prepareLoggedMealFoods(
+  foods: ReturnType<typeof validateLoggedMealFoods>,
+  authenticatedUserId: string
+) {
+  const preparedFoods = [];
+  for (const foodItem of foods ?? []) {
+    const food = foodItem.food_id
+      ? await foodRepository.getFoodById(foodItem.food_id, authenticatedUserId)
+      : null;
+    const variantId = foodItem.variant_id || food?.default_variant?.id;
+    const variant = variantId
+      ? await foodRepository.getFoodVariantById(variantId, authenticatedUserId)
+      : null;
+
+    // Diary editors send the stored per-serving nutrition along with the
+    // edited amount. Keep that snapshot even if the library links were
+    // deleted or the current variant's nutrition has changed. Older clients
+    // that send only IDs still resolve their nutrition from the variant.
+    // serving_size and calories describe one reference serving, not values
+    // pre-scaled to the consumed quantity; scaling happens when entries are read.
+    let snapshot;
+    if (
+      foodItem.serving_size !== undefined &&
+      foodItem.serving_size !== null &&
+      Number.isFinite(Number(foodItem.serving_size)) &&
+      Number(foodItem.serving_size) > 0 &&
+      foodItem.calories !== undefined &&
+      foodItem.calories !== null
+    ) {
+      const foodName = (foodItem.food_name ?? food?.name ?? '').trim();
+      if (!foodName) {
+        const error: Error & { statusCode?: number } = new Error(
+          'A food item needs a nonempty food name.'
+        );
+        error.statusCode = 400;
+        throw error;
+      }
+      snapshot = buildFoodEntrySnapshot(
+        {
+          name: foodName,
+          brand: food?.brand ?? null,
+        },
+        {
+          ...foodItem,
+          serving_size: foodItem.serving_size ?? null,
+          serving_unit: foodItem.serving_unit ?? foodItem.unit ?? null,
+        }
+      );
+    } else {
+      if (!food || !variant) {
+        const error: Error & { statusCode?: number } = new Error(
+          'A food item needs a stored serving size and calories or an accessible food variant.'
+        );
+        error.statusCode = 400;
+        throw error;
+      }
+      snapshot = buildFoodEntrySnapshot(food, variant);
+    }
+    preparedFoods.push({
+      foodItem,
+      food_id: food ? foodItem.food_id : null,
+      variant_id: food && variant ? variantId : null,
+      snapshot,
+    });
+  }
+  return preparedFoods;
+}
+
 // Metadata-only move of a meal container (and its components) to another meal
 // type. This intentionally avoids the delete-and-rebuild path used by
 // updateFoodEntryMeal: moving a meal between categories must not re-read
@@ -2773,54 +2943,7 @@ async function updateFoodEntryMeal(
     `updateFoodEntryMeal in foodEntryService: foodEntryMealId: ${foodEntryMealId}, updatedMealData: ${JSON.stringify(updatedMealData)}, authenticatedUserId: ${authenticatedUserId}, actingUserId: ${actingUserId}`
   );
   try {
-    // Validate and normalize every numeric field before updating the parent or
-    // deleting components. Request bodies can contain malformed snapshot data.
-    const numericFoodFields = [
-      'quantity',
-      'serving_size',
-      'calories',
-      'protein',
-      'carbs',
-      'fat',
-      'saturated_fat',
-      'polyunsaturated_fat',
-      'monounsaturated_fat',
-      'trans_fat',
-      'cholesterol',
-      'sodium',
-      'potassium',
-      'dietary_fiber',
-      'sugars',
-      'vitamin_a',
-      'vitamin_c',
-      'calcium',
-      'iron',
-      'caffeine_mg',
-      'water_ml',
-      'alcohol_g',
-    ] as const;
-    const validatedFoods = updatedMealData.foods?.map((foodItem) => {
-      const validatedFood = { ...foodItem };
-      for (const field of numericFoodFields) {
-        const value = foodItem[field];
-        if (value === undefined || value === null) continue;
-        if (
-          (typeof value !== 'number' && typeof value !== 'string') ||
-          (typeof value === 'string' && value.trim() === '') ||
-          !Number.isFinite(Number(value)) ||
-          Number(value) < 0 ||
-          (field === 'serving_size' && Number(value) <= 0)
-        ) {
-          const error: Error & { statusCode?: number } = new Error(
-            `Food item ${field} must be a finite ${field === 'serving_size' ? 'positive number' : 'nonnegative number'}.`
-          );
-          error.statusCode = 400;
-          throw error;
-        }
-        validatedFood[field] = Number(value);
-      }
-      return validatedFood;
-    });
+    const validatedFoods = validateLoggedMealFoods(updatedMealData.foods);
     // 1. Reject a component-affecting update that cannot rebuild its
     // components BEFORE touching the parent row. The component rows carry the
     // meal's date, meal type, and scaled nutrition, so anything that changes
@@ -2846,75 +2969,10 @@ async function updateFoodEntryMeal(
         throw error;
       }
     }
-    // Resolve every ingredient before any writes; never silently drop a row
-    // that cannot be rebuilt from its snapshot or an accessible variant.
-    const preparedFoods = [];
-    for (const foodItem of validatedFoods ?? []) {
-      const food = foodItem.food_id
-        ? await foodRepository.getFoodById(
-            foodItem.food_id,
-            authenticatedUserId
-          )
-        : null;
-      const variantId = foodItem.variant_id || food?.default_variant?.id;
-      const variant = variantId
-        ? await foodRepository.getFoodVariantById(
-            variantId,
-            authenticatedUserId
-          )
-        : null;
-
-      // Diary editors send the stored per-serving nutrition along with the
-      // edited amount. Keep that snapshot even if the library links were
-      // deleted or the current variant's nutrition has changed. Older clients
-      // that send only IDs still resolve their nutrition from the variant.
-      // serving_size and calories describe one reference serving, not values
-      // pre-scaled to the consumed quantity; scaling happens when entries are read.
-      let snapshot;
-      if (
-        foodItem.serving_size !== undefined &&
-        foodItem.serving_size !== null &&
-        Number.isFinite(Number(foodItem.serving_size)) &&
-        Number(foodItem.serving_size) > 0 &&
-        foodItem.calories !== undefined &&
-        foodItem.calories !== null
-      ) {
-        const foodName = (foodItem.food_name ?? food?.name ?? '').trim();
-        if (!foodName) {
-          const error: Error & { statusCode?: number } = new Error(
-            'A food item needs a nonempty food name.'
-          );
-          error.statusCode = 400;
-          throw error;
-        }
-        snapshot = buildFoodEntrySnapshot(
-          {
-            name: foodName,
-            brand: food?.brand ?? null,
-          },
-          {
-            ...foodItem,
-            serving_size: foodItem.serving_size ?? null,
-            serving_unit: foodItem.serving_unit ?? foodItem.unit ?? null,
-          }
-        );
-      } else {
-        if (!food || !variant) {
-          const error: Error & { statusCode?: number } = new Error(
-            'A food item needs a stored serving size and calories or an accessible food variant.'
-          );
-          error.statusCode = 400;
-          throw error;
-        }
-        snapshot = buildFoodEntrySnapshot(food, variant);
-      }
-      preparedFoods.push({
-        foodItem,
-        food_id: food ? foodItem.food_id : null,
-        variant_id: food && variant ? variantId : null,
-        snapshot,
-      });
-    }
+    const preparedFoods = await prepareLoggedMealFoods(
+      validatedFoods,
+      authenticatedUserId
+    );
     // All meal writes share one RLS-scoped connection and transaction. A late
     // insert/constraint failure must retain both the parent and its components.
     const client = await getClient(authenticatedUserId);

@@ -126,6 +126,8 @@ export type FoodEntryMealCopySource<Food> = {
   unit?: string | null;
   legacy_serving_unit_math?: boolean | null;
   entry_total_servings?: number | null;
+  /** The logged meal's own photos (not the template's `meal_images`). */
+  images?: string[] | null;
   foods: Food[];
 };
 
@@ -141,6 +143,8 @@ export type FoodEntryMealCopyPayload<Food> = {
   quantity: number;
   unit: string;
   entry_total_servings: number | null;
+  images?: string[];
+  keep_food_snapshots: true;
   foods: Food[];
 };
 
@@ -151,6 +155,9 @@ export type FoodEntryMealCopyPayload<Food> = {
  * same servings and yield, so the server rebuilds the same portion, exactly as
  * an unchanged save from the logged-meal editor would. `entryTime` ('HH:MM')
  * replaces the meal's own time; `quantity` replaces the servings eaten.
+ * A create keeps the foods' stored nutrition and the meal's own photos, so an
+ * Undo or copy still has a food deleted from the library since; an update
+ * (and an older server) ignores both fields.
  */
 export function buildFoodEntryMealCopyPayload<Food>(
   meal: FoodEntryMealCopySource<Food>,
@@ -177,6 +184,8 @@ export function buildFoodEntryMealCopyPayload<Food>(
       meal.legacy_serving_unit_math && unit === 'serving'
         ? 1
         : (meal.entry_total_servings ?? null),
+    ...(meal.images?.length ? { images: meal.images } : {}),
+    keep_food_snapshots: true,
     foods: meal.foods,
   };
 }

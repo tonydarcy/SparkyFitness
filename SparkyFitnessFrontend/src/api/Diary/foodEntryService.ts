@@ -235,6 +235,10 @@ export interface FoodEntryMealCreateData {
   foods: MealFood[];
   /** The diary to log into, when it is not the signed-in person's own. */
   user_id?: string;
+  /** Photos to keep instead of the template's (undo and copy). */
+  images?: string[];
+  /** Keep the foods' stored nutrition instead of reloading the library. */
+  keep_food_snapshots?: boolean;
 }
 
 export interface FoodEntryMealUpdateData {
