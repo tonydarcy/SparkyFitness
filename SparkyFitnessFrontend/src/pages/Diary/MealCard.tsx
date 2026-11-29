@@ -29,7 +29,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { useState } from 'react';
+import { useState, type MouseEvent } from 'react';
 import EnhancedFoodSearch from '../../components/FoodSearch/FoodSearch';
 import { FOOD_SEARCH_DIALOG_CONTENT_CLASS } from '../../components/FoodSearch/foodSearchDialogLayout';
 import { usePreferences } from '@/contexts/PreferencesContext';
@@ -72,6 +72,8 @@ import type { UserCustomNutrient } from '@/types/customNutrient';
 import { DEFAULT_NUTRIENTS } from '@/constants/nutrients';
 import { useSearchParams } from 'react-router-dom';
 import { cn } from '@/lib/utils';
+import { Checkbox } from '@/components/ui/checkbox';
+import type { DiarySelection } from '@/hooks/Diary/useDiarySelection';
 import AllergenBadges from '@/components/AllergenBadges';
 import { diaryEntryImages, usableFoodImages } from '@/utils/foodImages';
 import { useImageLightbox } from '@/hooks/Foods/useImageLightbox';
@@ -258,6 +260,8 @@ interface MealCardProps {
   customNutrients?: UserCustomNutrient[]; // Add customNutrients prop
   shouldOpenFoodSearch?: boolean;
   onFoodSearchClose?: () => void;
+  /** Select mode, shared with the timeline; rows become pickable while on. */
+  selection?: DiarySelection;
 }
 
 const MealCard = ({
@@ -277,7 +281,19 @@ const MealCard = ({
   onFoodSearchClose,
   selectedDate,
   customNutrients = [], // Default to empty array
+  selection,
 }: MealCardProps) => {
+  const selecting = selection?.selecting ?? false;
+  const mealSelectionItems = meal.entries.map((item) => ({
+    kind:
+      'foods' in item && 'entry_date' in item
+        ? ('foodEntryMeal' as const)
+        : ('foodEntry' as const),
+    id: item.id,
+  }));
+  const mealAllSelected =
+    mealSelectionItems.length > 0 &&
+    mealSelectionItems.every(({ kind, id }) => selection?.isSelected(kind, id));
   const { t } = useTranslation();
   const {
     loggingLevel,
@@ -455,7 +471,25 @@ const MealCard = ({
                 </span>
               </div>
             </div>
-            <div className="flex flex-wrap gap-2 sm:gap-4 justify-end">
+            {selecting && meal.entries.length > 0 && (
+              <label className="flex cursor-pointer items-center gap-2 self-end text-sm font-medium sm:self-auto">
+                <Checkbox
+                  checked={mealAllSelected}
+                  onCheckedChange={() =>
+                    selection?.toggleGroup(mealSelectionItems)
+                  }
+                />
+                {t('mealCard.selectMeal', 'Select all in {{meal}}', {
+                  meal: meal.name,
+                })}
+              </label>
+            )}
+            <div
+              className={cn(
+                'flex flex-wrap gap-2 sm:gap-4 justify-end',
+                selecting && 'hidden'
+              )}
+            >
               <Dialog
                 open={isFoodSearchOpen}
                 onOpenChange={handleFoodSearchOpenChange}
@@ -594,6 +628,21 @@ const MealCard = ({
                 const entryNutrition = getEntryNutrition(item);
                 const isFoodEntryMeal = 'foods' in item && 'entry_date' in item; // More robust check for FoodEntryMeal
                 const isFoodEntry = !isFoodEntryMeal;
+                const itemKind = isFoodEntryMeal
+                  ? ('foodEntryMeal' as const)
+                  : ('foodEntry' as const);
+                const itemSelected =
+                  selection?.isSelected(itemKind, item.id) ?? false;
+                // While selecting, a tap anywhere on the row picks it.
+                const selectRowProps = selecting
+                  ? {
+                      onClickCapture: (event: MouseEvent) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        selection?.toggle(itemKind, item.id);
+                      },
+                    }
+                  : {};
                 const isFromMealPlan =
                   isFoodEntry && (item as FoodEntry).meal_plan_template_id;
                 const entryName = isFoodEntryMeal
@@ -675,11 +724,26 @@ const MealCard = ({
                   return (
                     <div
                       key={item.id}
+                      {...selectRowProps}
                       className={cn(
                         'group relative rounded-xl border bg-card p-4 shadow-sm transition-all duration-300 hover:shadow-md dark:bg-secondary/50',
-                        entryIsHighlighted && 'border-2 border-blue-500'
+                        entryIsHighlighted && 'border-2 border-blue-500',
+                        selecting && 'cursor-pointer',
+                        itemSelected &&
+                          'border-primary bg-primary/10 ring-2 ring-primary'
                       )}
                     >
+                      {selecting && (
+                        <Checkbox
+                          checked={itemSelected}
+                          className="absolute -left-[38px] top-4 z-10 bg-background"
+                          aria-label={t(
+                            'diary.timeline.selectFood',
+                            'Select {{food}}',
+                            { food: entryName }
+                          )}
+                        />
+                      )}
                       <span
                         className="absolute -left-[33px] top-5 h-2.5 w-2.5 rounded-full border-2 border-primary bg-background transition-colors group-hover:bg-primary"
                         aria-hidden="true"
@@ -796,7 +860,12 @@ const MealCard = ({
                         </div>
                       )}
 
-                      <div className="mt-3 flex items-center gap-2 border-t pt-2">
+                      <div
+                        className={cn(
+                          'mt-3 flex items-center gap-2 border-t pt-2',
+                          selecting && 'hidden'
+                        )}
+                      >
                         <Button
                           size="icon"
                           variant="ghost"
@@ -854,11 +923,26 @@ const MealCard = ({
                 return (
                   <div
                     key={item.id} // Use item.id directly
+                    {...selectRowProps}
                     className={cn(
                       'group relative flex flex-col sm:flex-row sm:items-center justify-between p-3 bg-gray-50 dark:bg-gray-800 rounded-lg gap-4 transition-all duration-300 hover:shadow-md',
-                      entryIsHighlighted && 'border-2 border-blue-500'
+                      entryIsHighlighted && 'border-2 border-blue-500',
+                      selecting && 'cursor-pointer',
+                      itemSelected &&
+                        'bg-primary/10 ring-2 ring-primary dark:bg-primary/20'
                     )}
                   >
+                    {selecting && (
+                      <Checkbox
+                        checked={itemSelected}
+                        className="absolute -left-[38px] top-4 z-10 bg-background"
+                        aria-label={t(
+                          'diary.timeline.selectFood',
+                          'Select {{food}}',
+                          { food: entryName }
+                        )}
+                      />
+                    )}
                     <span
                       className="absolute -left-[33px] top-5 h-2.5 w-2.5 rounded-full border-2 border-primary bg-background transition-colors group-hover:bg-primary"
                       aria-hidden="true"
@@ -944,7 +1028,12 @@ const MealCard = ({
                         />
                       )}
                     </div>
-                    <div className="flex items-center space-x-2">
+                    <div
+                      className={cn(
+                        'flex items-center space-x-2',
+                        selecting && 'invisible'
+                      )}
+                    >
                       <Button
                         size="sm"
                         variant="ghost"

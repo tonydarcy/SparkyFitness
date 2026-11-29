@@ -15,12 +15,25 @@ import { Switch } from '@/components/ui/switch';
 import { debug } from '@/utils/logging';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useCreateMealFromDiaryMutation } from '@/hooks/Diary/useMealTypes';
+import { useCreateMealMutation } from '@/hooks/Foods/useMeals';
+import {
+  mealFoodsFromDiaryEntries,
+  suggestMealNameFromFoods,
+} from '@workspace/shared';
+import type { FoodEntry } from '@/types/food';
 
 interface ConvertToMealDialogProps {
   isOpen: boolean;
   onClose: () => void;
   selectedDate: string;
   mealType: string;
+  /**
+   * Foods picked in the diary: the meal is made from these instead of the
+   * whole meal type on `selectedDate`.
+   */
+  entries?: FoodEntry[];
+  /** Called once the meal is saved. */
+  onCreated?: () => void;
 }
 
 const ConvertToMealDialog = ({
@@ -28,17 +41,25 @@ const ConvertToMealDialog = ({
   onClose,
   selectedDate,
   mealType,
+  entries,
+  onCreated,
 }: ConvertToMealDialogProps) => {
   const { t } = useTranslation();
   const { loggingLevel } = usePreferences();
-  const [mealName, setMealName] = useState(
-    `${t(`common.${mealType}`, mealType)} - ${selectedDate}`
+  const picked = entries ? mealFoodsFromDiaryEntries(entries) : null;
+  const [mealName, setMealName] = useState(() =>
+    entries
+      ? suggestMealNameFromFoods(entries.map((entry) => entry.food_name))
+      : `${t(`common.${mealType}`, mealType)} - ${selectedDate}`
   );
   const [description, setDescription] = useState('');
   const [isPublic, setIsPublic] = useState(false);
 
-  const { mutate: createMealFromDiary, isPending: isLoading } =
+  const { mutate: createMealFromDiary, isPending: isDiaryPending } =
     useCreateMealFromDiaryMutation();
+  const { mutate: createMeal, isPending: isMealPending } =
+    useCreateMealMutation();
+  const isLoading = isDiaryPending || isMealPending;
 
   const handleSubmit = async () => {
     debug(loggingLevel, 'ConvertToMealDialog: Submitting new meal with data:', {
@@ -48,6 +69,25 @@ const ConvertToMealDialog = ({
       selectedDate,
       mealType,
     });
+    if (picked) {
+      createMeal(
+        {
+          mealPayload: {
+            name: mealName.trim(),
+            description: description || undefined,
+            is_public: isPublic,
+            foods: picked.foods,
+          },
+        },
+        {
+          onSuccess: () => {
+            onCreated?.();
+            onClose();
+          },
+        }
+      );
+      return;
+    }
     createMealFromDiary(
       {
         date: selectedDate,
@@ -69,12 +109,37 @@ const ConvertToMealDialog = ({
       <DialogContent requireConfirmation className="sm:max-w-[425px]">
         <DialogHeader>
           <DialogTitle>
-            {t('mealCreation.convertToMeal', 'Create Meal from Diary')}
+            {picked
+              ? t(
+                  'mealCreation.fromFoodsTitle',
+                  'Create a meal from {{count}} foods',
+                  {
+                    count: picked.foods.length,
+                  }
+                )
+              : t('mealCreation.convertToMeal', 'Create Meal from Diary')}
           </DialogTitle>
           <DialogDescription>
-            {t(
-              'mealCreation.enterDetails',
-              'Enter details for your new meal template.'
+            {picked
+              ? t(
+                  'mealCreation.fromFoodsDescription',
+                  'Saves these foods, in the amounts you logged, as a meal you can log again in one go. Your diary stays as it is.'
+                )
+              : t(
+                  'mealCreation.enterDetails',
+                  'Enter details for your new meal template.'
+                )}
+            {picked && picked.skipped > 0 && (
+              <>
+                <br />
+                <span className="text-amber-600 dark:text-amber-400">
+                  {t(
+                    'mealCreation.fromFoodsSkipped',
+                    '{{count}} foods are no longer in your food library, so they are left out.',
+                    { count: picked.skipped }
+                  )}
+                </span>
+              </>
             )}
           </DialogDescription>
         </DialogHeader>
@@ -120,7 +185,14 @@ const ConvertToMealDialog = ({
           <Button variant="outline" onClick={onClose} disabled={isLoading}>
             {t('common.cancel', 'Cancel')}
           </Button>
-          <Button onClick={handleSubmit} disabled={isLoading || !mealName}>
+          <Button
+            onClick={handleSubmit}
+            disabled={
+              isLoading ||
+              !mealName.trim() ||
+              (picked !== null && picked.foods.length === 0)
+            }
+          >
             {isLoading
               ? t('common.creating', 'Creating...')
               : t('common.create', 'Create')}

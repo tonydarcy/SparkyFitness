@@ -15,6 +15,7 @@ jest.mock('@/contexts/ActiveUserContext', () => ({
   useActiveUser: () => ({
     activeUserId: 'test-user',
     isActingOnBehalf: mockIsActingOnBehalf,
+    hasWritePermission: () => true,
   }),
 }));
 jest.mock('@/contexts/PreferencesContext', () => ({
@@ -45,7 +46,6 @@ jest.mock('@/hooks/Diary/useFoodEntries', () => ({
   useDeleteFoodEntryMutation: () => ({ mutateAsync: jest.fn() }),
   useCopyFoodEntriesMutation: () => ({ mutateAsync: jest.fn() }),
   useCopySingleFoodEntryMutation: () => ({ mutate: jest.fn() }),
-  useCopyFoodEntryListMutation: () => ({ mutate: jest.fn() }),
   useDeleteFoodEntryMealMutation: () => ({ mutateAsync: jest.fn() }),
 }));
 jest.mock('@/hooks/Foods/useCustomNutrients', () => ({
@@ -88,6 +88,13 @@ jest.mock('@/pages/Diary/CopyFoodEntryDialog', () => () => null);
 jest.mock('@/pages/Diary/CopyFamilyEntryDialog', () => () => null);
 jest.mock('@/pages/Diary/ConvertToMealDialog', () => () => null);
 jest.mock('@/pages/Diary/LogMealDialog', () => () => null);
+jest.mock('@/hooks/Diary/useDiaryItemActions', () => ({
+  useDiaryItemActions: () => ({ isPending: false }),
+}));
+jest.mock('@/hooks/Diary/useFamilyCopyTargets', () => ({
+  useFamilyCopyTargets: () => [],
+}));
+jest.mock('@/pages/Diary/DiarySelectionBar', () => () => null);
 jest.mock('@/components/FoodUnitSelector', () => () => null);
 jest.mock('@/components/DayNavigator', () => () => null);
 jest.mock('@/components/Health/DailyHealthMetricsCard', () => ({

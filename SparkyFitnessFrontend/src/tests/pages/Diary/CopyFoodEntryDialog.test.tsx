@@ -53,7 +53,12 @@ describe('CopyFoodEntryDialog', () => {
     const onCopy = renderDialog('Coffee');
     fireEvent.click(screen.getByRole('button', { name: 'Now' }));
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
-    expect(onCopy).toHaveBeenCalledWith(todayInZone('UTC'), 'breakfast', 'now');
+    expect(onCopy).toHaveBeenCalledWith(
+      todayInZone('UTC'),
+      'breakfast',
+      'now',
+      expect.stringMatching(/^\d\d:\d\d$/)
+    );
   });
 
   it('copies to tomorrow and keeps the meal type', () => {
@@ -63,7 +68,8 @@ describe('CopyFoodEntryDialog', () => {
     expect(onCopy).toHaveBeenCalledWith(
       addDays(todayInZone('UTC'), 1),
       'lunch',
-      'tomorrow'
+      'tomorrow',
+      null
     );
   });
 
@@ -79,7 +85,8 @@ describe('CopyFoodEntryDialog', () => {
     expect(onCopy).toHaveBeenCalledWith(
       expect.any(String),
       'breakfast',
-      'tomorrow'
+      'tomorrow',
+      null
     );
   });
 

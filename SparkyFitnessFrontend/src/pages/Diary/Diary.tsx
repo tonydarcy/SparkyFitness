@@ -52,6 +52,20 @@ import CopyFoodEntryDialog, {
   type CopyQuickTarget,
 } from '@/pages/Diary/CopyFoodEntryDialog';
 import ConvertToMealDialog from '@/pages/Diary/ConvertToMealDialog';
+import ConfirmationDialog from '@/components/ui/ConfirmationDialog';
+import DiarySelectionBar, {
+  type DiarySelectionAction,
+} from './DiarySelectionBar';
+import AdjustPortionsDialog from './AdjustPortionsDialog';
+import CopyToFamilyDialog from './CopyToFamilyDialog';
+import { useDiarySelection } from '@/hooks/Diary/useDiarySelection';
+import {
+  useDiaryItemActions,
+  type DiaryItem,
+} from '@/hooks/Diary/useDiaryItemActions';
+import { useFamilyCopyTargets } from '@/hooks/Diary/useFamilyCopyTargets';
+import { ListChecks } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import EditMealFoodEntryDialog from './EditMealFoodEntryDialog';
 import CopyFamilyEntryDialog from '@/pages/Diary/CopyFamilyEntryDialog';
 import LogMealDialog from '@/pages/Diary/LogMealDialog';
@@ -73,7 +87,6 @@ import { useCustomNutrients } from '@/hooks/Foods/useCustomNutrients';
 import { useMealTypes } from '@/hooks/Diary/useMealTypes';
 import {
   useCopyFoodEntriesMutation,
-  useCopyFoodEntryListMutation,
   useCopySingleFoodEntryMutation,
   useCreateFoodEntryMutation,
   useDeleteFoodEntryMealMutation,
@@ -85,7 +98,6 @@ import {
 import {
   buildFoodEntryCopyPayload,
   challengeStateNow,
-  clockInZone,
   prefillEntryTime,
   todayInZone,
   pickMealTypeForTime,
@@ -99,6 +111,13 @@ import {
 } from '@/hooks/Challenges/useChallenges';
 import { useNutrientGoalPreferences } from '@/hooks/Settings/useNutrientGoalPreferences';
 import { getCalorieBudget } from '@/utils/calorieBudget';
+
+/** The picked foods, without logged meals (for actions that take foods only). */
+const selectedFoods = (items: DiaryItem[]): FoodEntry[] =>
+  items.flatMap((item) => (item.kind === 'foodEntry' ? [item.entry] : []));
+
+const selectionItemName = (item: DiaryItem) =>
+  item.kind === 'foodEntry' ? (item.entry.food_name ?? '') : item.entry.name;
 
 const Diary = () => {
   const { t } = useTranslation();
@@ -196,16 +215,31 @@ const Diary = () => {
   const { mutateAsync: copyFoodEntries } = useCopyFoodEntriesMutation();
   const { mutate: copySingleFoodEntry } = useCopySingleFoodEntryMutation();
   const [copyingEntry, setCopyingEntry] = useState<FoodEntry | null>(null);
-  const { mutate: copyFoodEntryList } = useCopyFoodEntryListMutation();
-  // Foods picked in the timeline to copy together.
-  const [copyingEntries, setCopyingEntries] = useState<FoodEntry[] | null>(
-    null
-  );
+  // An action on the rows picked in select mode, while its dialog is open.
+  const [selectionAction, setSelectionAction] = useState<{
+    kind: DiarySelectionAction;
+    items: DiaryItem[];
+  } | null>(null);
   const { mutateAsync: deleteFoodEntryMeal } = useDeleteFoodEntryMealMutation();
 
   const foodEntries = fetchedFoodEntries
     ? fetchedFoodEntries.filter((entry) => !entry.food_entry_meal_id)
     : [];
+  const selection = useDiarySelection(
+    selectedDate,
+    foodEntries,
+    foodEntryMeals ?? []
+  );
+  const itemActions = useDiaryItemActions({
+    userId: currentUserId ?? undefined,
+    ownMealTypeId: (item) => ownMealTypeId(item) ?? undefined,
+  });
+  const familyTargets = useFamilyCopyTargets();
+  const openSelectionAction = (kind: DiarySelectionAction) => {
+    const items = selection.items;
+    if (items.length === 0) return;
+    setSelectionAction({ kind, items });
+  };
 
   // Logged supplement doses contribute to the day's intake, so the nutrition summary has
   // to account for them or it disagrees with the calorie ring above it, which already does.
@@ -297,7 +331,8 @@ const Diary = () => {
   const handleCopySingleFood = (
     targetDate: string,
     targetMealType: string,
-    quickTarget: CopyQuickTarget | null
+    _quickTarget: CopyQuickTarget | null,
+    time: string | null
   ) => {
     const entry = copyingEntry;
     const mealType = availableMealTypes?.find(
@@ -309,40 +344,42 @@ const Diary = () => {
         entry,
         targetDate,
         mealType.id,
-        quickTarget === 'now' ? clockInZone(timezone) : undefined
+        time ?? undefined
       ),
       // Copy into the diary being viewed, like adding a food does.
       user_id: currentUserId,
     });
   };
 
-  const handleCopySelectedFoods = (
+  const mealTypeIdByName = (name: string) =>
+    availableMealTypes?.find(
+      (mt) => mt.name.toLowerCase() === name.toLowerCase()
+    )?.id;
+  // The meal type a row was logged in: its id, else the meal type with the
+  // same name (rows from before meal-type ids carry only the name).
+  const ownMealTypeId = (item: DiaryItem) =>
+    item.entry.meal_type_id ?? mealTypeIdByName(item.entry.meal_type);
+
+  const handleCopyOrMoveSelected = (
     targetDate: string,
     targetMealType: string,
-    quickTarget: CopyQuickTarget | null
+    _quickTarget: CopyQuickTarget | null,
+    time: string | null
   ) => {
-    const entries = copyingEntries ?? [];
-    const mealTypeIdByName = (name: string) =>
-      availableMealTypes?.find(
-        (mt) => mt.name.toLowerCase() === name.toLowerCase()
-      )?.id;
-    const keepMeal = targetMealType === KEEP_SOURCE_MEAL;
-    const entryTime = quickTarget === 'now' ? clockInZone(timezone) : undefined;
-    const payloads = entries.flatMap((entry) => {
-      // "Same meal" keeps each food in the meal it was logged in.
-      const mealTypeId = keepMeal
-        ? (entry.meal_type_id ?? mealTypeIdByName(entry.meal_type))
-        : mealTypeIdByName(targetMealType);
-      return mealTypeId
-        ? [buildFoodEntryCopyPayload(entry, targetDate, mealTypeId, entryTime)]
-        : [];
-    });
-    if (payloads.length > 0 && currentUserId) {
-      // Copy into the diary being viewed, like adding a food does.
-      copyFoodEntryList(
-        payloads.map((payload) => ({ ...payload, user_id: currentUserId }))
-      );
-    }
+    if (!selectionAction) return;
+    const { kind, items } = selectionAction;
+    const target = {
+      date: targetDate,
+      time,
+      // "Same meal" keeps each row in the meal it was logged in.
+      mealTypeIdFor: (item: DiaryItem) =>
+        targetMealType === KEEP_SOURCE_MEAL
+          ? ownMealTypeId(item)
+          : mealTypeIdByName(targetMealType),
+    };
+    const done = () => selection.endFor(items);
+    if (kind === 'move') itemActions.move(items, target, done);
+    else itemActions.copy(items, target, done);
   };
 
   const handleCopyFamilyClick = (mealType: string) => {
@@ -642,7 +679,7 @@ const Diary = () => {
             onEditEntry={handleEditEntry}
             onRemoveEntry={handleRemoveEntry}
             getEntryNutrition={getEntryNutrition}
-            onCopyEntries={setCopyingEntries}
+            selection={selection}
           />
         ),
       });
@@ -690,6 +727,7 @@ const Diary = () => {
               mealTypeObj.name.toLowerCase()
             }
             onFoodSearchClose={() => setOpenFoodSearchForMealType(null)}
+            selection={selection}
           />
         ),
       });
@@ -785,18 +823,34 @@ const Diary = () => {
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-2 border-b">
-        <Tabs value={viewMode} onValueChange={handleViewModeChange}>
-          <TabsList aria-label={t('diary.view.label', 'Diary view')}>
-            <TabsTrigger value="meals" className="gap-1.5">
-              <LayoutList className="h-4 w-4" />
-              {t('diary.view.meals', 'Meals')}
-            </TabsTrigger>
-            <TabsTrigger value="timeline" className="gap-1.5">
-              <Clock className="h-4 w-4" />
-              {t('diary.view.timeline', 'Timeline')}
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
+        <div className="flex items-center gap-2">
+          <Tabs value={viewMode} onValueChange={handleViewModeChange}>
+            <TabsList aria-label={t('diary.view.label', 'Diary view')}>
+              <TabsTrigger value="meals" className="gap-1.5">
+                <LayoutList className="h-4 w-4" />
+                {t('diary.view.meals', 'Meals')}
+              </TabsTrigger>
+              <TabsTrigger value="timeline" className="gap-1.5">
+                <Clock className="h-4 w-4" />
+                {t('diary.view.timeline', 'Timeline')}
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+          {hasWritePermission('diary') &&
+            (foodEntries.length > 0 || (foodEntryMeals?.length ?? 0) > 0) && (
+              <Button
+                size="sm"
+                variant={selection.selecting ? 'default' : 'outline'}
+                aria-pressed={selection.selecting}
+                onClick={selection.selecting ? selection.end : selection.start}
+              >
+                <ListChecks className="mr-1 h-4 w-4" />
+                {selection.selecting
+                  ? t('diary.selection.done', 'Done')
+                  : t('diary.selection.select', 'Select')}
+              </Button>
+            )}
+        </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2 sm:ml-auto">
           <div
             ref={setToolbarContainer}
@@ -886,25 +940,38 @@ const Diary = () => {
           onCopy={handleCopySingleFood}
           sourceMealType={copyingEntry.meal_type}
           foodName={copyingEntry.food_name ?? ''}
+          timeChoice={{
+            originalTime: copyingEntry.entry_time ?? null,
+            count: 1,
+          }}
         />
       )}
 
-      {copyingEntries && (
+      {(selectionAction?.kind === 'copy' ||
+        selectionAction?.kind === 'move') && (
         <CopyFoodEntryDialog
           isOpen={true}
-          onClose={() => setCopyingEntries(null)}
-          onCopy={handleCopySelectedFoods}
+          onClose={() => setSelectionAction(null)}
+          onCopy={handleCopyOrMoveSelected}
+          mode={selectionAction.kind}
+          timeChoice={{
+            originalTime:
+              selectionAction.items.length === 1
+                ? (selectionAction.items[0]!.entry.entry_time ?? null)
+                : null,
+            count: selectionAction.items.length,
+          }}
           sourceMealType={
-            copyingEntries.length === 1
-              ? copyingEntries[0]!.meal_type
+            selectionAction.items.length === 1
+              ? selectionAction.items[0]!.entry.meal_type
               : KEEP_SOURCE_MEAL
           }
-          keepMealOption={copyingEntries.length > 1}
+          keepMealOption={selectionAction.items.length > 1}
           foodName={
-            copyingEntries.length === 1
-              ? (copyingEntries[0]!.food_name ?? '')
-              : t('diary.timeline.foodCount', '{{count}} foods', {
-                  count: copyingEntries.length,
+            selectionAction.items.length === 1
+              ? selectionItemName(selectionAction.items[0]!)
+              : t('diary.selection.itemCount', '{{count}} items', {
+                  count: selectionAction.items.length,
                 })
           }
         />
@@ -948,6 +1015,66 @@ const Diary = () => {
         />
       )}
 
+      {selectionAction?.kind === 'meal' && (
+        <ConvertToMealDialog
+          isOpen={true}
+          onClose={() => setSelectionAction(null)}
+          selectedDate={selectedDate}
+          mealType=""
+          entries={selectedFoods(selectionAction.items)}
+          onCreated={() => selection.endFor(selectionAction.items)}
+        />
+      )}
+
+      {selectionAction?.kind === 'family' && (
+        <CopyToFamilyDialog
+          sourceDate={selectedDate}
+          entries={selectedFoods(selectionAction.items)}
+          onClose={() => setSelectionAction(null)}
+          onCopied={() => selection.endFor(selectionAction.items)}
+        />
+      )}
+
+      {selectionAction?.kind === 'portions' && (
+        <AdjustPortionsDialog
+          count={selectionAction.items.length}
+          onClose={() => setSelectionAction(null)}
+          onApply={(factor) =>
+            itemActions.scale(selectionAction.items, factor, () =>
+              selection.endFor(selectionAction.items)
+            )
+          }
+        />
+      )}
+
+      {selectionAction?.kind === 'delete' && (
+        <ConfirmationDialog
+          open={true}
+          onOpenChange={(open) => !open && setSelectionAction(null)}
+          variant="destructive"
+          title={t('diary.selection.deleteTitle', 'Delete {{count}} items?', {
+            count: selectionAction.items.length,
+          })}
+          description={t(
+            'diary.selection.deleteDescription',
+            'They are removed from this day. You can undo it from the message that follows. Your food library is not changed.'
+          )}
+          confirmLabel={t('common.delete', 'Delete')}
+          onConfirm={() => {
+            const { items } = selectionAction;
+            itemActions.remove(items, () => selection.endFor(items));
+            setSelectionAction(null);
+          }}
+        />
+      )}
+
+      <DiarySelectionBar
+        selection={selection}
+        onAction={openSelectionAction}
+        showFamily={familyTargets.length > 0}
+        busy={itemActions.isPending}
+      />
+
       {/* Copy Family Entry Dialog */}
       {isCopyFamilyDialogOpen && (
         <CopyFamilyEntryDialog
@@ -957,6 +1084,8 @@ const Diary = () => {
           currentDate={selectedDate}
         />
       )}
+      {/* Room under the last rows, so the floating bar never covers them. */}
+      {selection.selecting && <div className="h-36" aria-hidden />}
     </div>
   );
 };

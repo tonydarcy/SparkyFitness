@@ -1,7 +1,6 @@
-import { createPortal } from 'react-dom';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Copy, ListChecks, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -23,6 +22,7 @@ import {
 } from '@/utils/diaryTimeline';
 import type { Food, FoodEntry } from '@/types/food';
 import type { FoodEntryMeal, Meal } from '@/types/meal';
+import type { DiarySelection } from '@/hooks/Diary/useDiarySelection';
 
 interface DiaryTimelineProps {
   selectedDate: string;
@@ -42,8 +42,8 @@ interface DiaryTimelineProps {
     carbs: number;
     fat: number;
   };
-  /** Copy the foods picked in select mode. Logged meals are not pickable. */
-  onCopyEntries?: (entries: FoodEntry[]) => void;
+  /** Select mode, shared with the meal cards; rows show checkboxes while on. */
+  selection?: DiarySelection;
 }
 
 const DiaryTimeline = ({
@@ -55,7 +55,7 @@ const DiaryTimeline = ({
   onEditEntry,
   onRemoveEntry,
   getEntryNutrition,
-  onCopyEntries,
+  selection,
 }: DiaryTimelineProps) => {
   const { t } = useTranslation();
   const { timeFormat, energyUnit, convertEnergy, getDateRelationToToday } =
@@ -63,25 +63,7 @@ const DiaryTimeline = ({
   // undefined = search closed; null = add at "now"; HH:MM = add at that slot.
   const [addAt, setAddAt] = useState<string | null | undefined>(undefined);
 
-  // Picking foods to copy together; null when not selecting. Kept per day so
-  // moving to another day ends it.
-  const [selection, setSelection] = useState<{
-    date: string;
-    ids: ReadonlySet<string>;
-  } | null>(null);
-  const selectedIds =
-    selection?.date === selectedDate ? selection.ids : undefined;
-  const selecting = selectedIds !== undefined;
-  const selectedEntries = selectedIds
-    ? foodEntries.filter((entry) => selectedIds.has(entry.id))
-    : [];
-  const toggleSelected = (id: string) =>
-    setSelection((prev) => {
-      const ids = new Set(prev?.date === selectedDate ? prev.ids : []);
-      if (ids.has(id)) ids.delete(id);
-      else ids.add(id);
-      return { date: selectedDate, ids };
-    });
+  const selecting = selection?.selecting ?? false;
 
   const groups = useMemo(
     () => buildTimelineGroups(foodEntries, foodEntryMeals, mealTypes),
@@ -115,8 +97,8 @@ const DiaryTimeline = ({
       serving,
     ].filter(Boolean);
 
-    const selectable = selecting && kind === 'foodEntry';
-    const isSelected = selectable && selectedIds.has(entry.id);
+    const isSelected = selection?.isSelected(kind, entry.id) ?? false;
+    const toggleSelected = () => selection?.toggle(kind, entry.id);
 
     return (
       <li key={`${kind}:${entry.id}`} className="group relative pl-6">
@@ -130,14 +112,13 @@ const DiaryTimeline = ({
         />
         <div
           className={`flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted/60 ${
-            selecting && !selectable ? 'opacity-50' : ''
+            isSelected ? 'bg-primary/10' : ''
           }`}
         >
           {selecting && (
             <Checkbox
               checked={isSelected}
-              disabled={!selectable}
-              onCheckedChange={() => toggleSelected(entry.id)}
+              onCheckedChange={toggleSelected}
               aria-label={t('diary.timeline.selectFood', 'Select {{food}}', {
                 food: name,
               })}
@@ -146,10 +127,8 @@ const DiaryTimeline = ({
           <button
             type="button"
             className="min-w-0 flex-1 text-left"
-            disabled={selecting && !selectable}
-            onClick={() =>
-              selecting ? toggleSelected(entry.id) : onEditEntry(entry)
-            }
+            aria-pressed={selecting ? isSelected : undefined}
+            onClick={() => (selecting ? toggleSelected() : onEditEntry(entry))}
           >
             <div className="truncate font-medium">{name}</div>
             <div className="truncate text-xs text-muted-foreground">
@@ -210,41 +189,6 @@ const DiaryTimeline = ({
 
   return (
     <>
-      {selecting &&
-        // Portalled to the body: the diary's grid layout moves its widgets
-        // with CSS transforms, which would pin a fixed bar to the widget
-        // instead of the window. It floats so Cancel and Copy stay in reach
-        // however far the day is scrolled, above the phone-width tab bar.
-        createPortal(
-          <div className="fixed bottom-20 left-1/2 z-50 w-[90%] max-w-md -translate-x-1/2 rounded-xl border bg-background px-3 py-2 shadow-2xl sm:bottom-6">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm text-muted-foreground">
-                {t('diary.timeline.selectedCount', '{{count}} selected', {
-                  count: selectedEntries.length,
-                })}
-              </span>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setSelection(null)}
-              >
-                {t('common.cancel', 'Cancel')}
-              </Button>
-              <Button
-                size="sm"
-                disabled={selectedEntries.length === 0}
-                onClick={() => {
-                  onCopyEntries?.(selectedEntries);
-                  setSelection(null);
-                }}
-              >
-                <Copy className="mr-1 h-4 w-4" />
-                {t('diary.timeline.copySelected', 'Copy')}
-              </Button>
-            </div>
-          </div>,
-          document.body
-        )}
       <Card>
         <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0">
           <div className="flex items-baseline gap-2">
@@ -257,18 +201,6 @@ const DiaryTimeline = ({
           </div>
           {!selecting && (
             <div className="flex items-center gap-2">
-              {onCopyEntries && foodEntries.length > 0 && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    setSelection({ date: selectedDate, ids: new Set() })
-                  }
-                >
-                  <ListChecks className="mr-1 h-4 w-4" />
-                  {t('diary.timeline.select', 'Select')}
-                </Button>
-              )}
               <Button size="sm" onClick={() => setAddAt(null)}>
                 <Plus className="mr-1 h-4 w-4" />
                 {t('diary.timeline.addFood', 'Add food')}
@@ -294,7 +226,7 @@ const DiaryTimeline = ({
                             timeFormat
                           )}
                     </h3>
-                    {group.hour !== null && (
+                    {group.hour !== null && !selecting && (
                       <Button
                         size="icon"
                         variant="ghost"

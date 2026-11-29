@@ -1,5 +1,7 @@
 import type {
+  CopySelectedFoodEntriesToUserPayload,
   FoodEntryCopyPayload,
+  FoodEntryMovePayload,
   FoodPhotoLogRequest,
   FoodPhotoLogResponse,
   LastCookedFoodEntry,
@@ -44,6 +46,13 @@ export const updateFoodEntry = async (
   });
   return response;
 };
+
+/** Moves or rescales a diary food, keeping its snapshot (see `buildFoodEntryMovePayload`). */
+export const moveFoodEntry = async (
+  id: string,
+  data: FoodEntryMovePayload
+): Promise<unknown> =>
+  apiCall(`/food-entries/${id}`, { method: 'PUT', body: data });
 
 export const loadMiniNutritionTrendData = async (
   userId: string,
@@ -214,6 +223,7 @@ export const copyAllFoodEntriesFromYesterday = async (
 export interface FoodEntryMealCreateData {
   meal_template_id?: string | null;
   meal_type: string;
+  meal_type_id?: string;
   entry_date: string;
   entry_time?: string | null;
   name: string;
@@ -230,6 +240,8 @@ export interface FoodEntryMealUpdateData {
   description?: string;
   notes?: string | null;
   meal_type?: string;
+  meal_type_id?: string;
+  meal_template_id?: string | null;
   entry_date?: string;
   entry_time?: string | null;
   quantity?: number;
@@ -371,3 +383,12 @@ export const createPhotoLoggedMeal = async (
     body: payload,
   });
 };
+
+/** Copies picked diary foods into a family member's diary (reviewed by fingerprint). */
+export const copySelectedFoodEntriesToUser = async (
+  payload: CopySelectedFoodEntriesToUserPayload
+): Promise<unknown> =>
+  apiCall('/food-entries/copy-selected-to-user', {
+    method: 'POST',
+    body: payload,
+  });
