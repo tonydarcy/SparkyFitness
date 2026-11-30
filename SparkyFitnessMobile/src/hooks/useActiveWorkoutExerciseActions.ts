@@ -71,7 +71,10 @@ export function useActiveWorkoutExerciseActions({
   const handleAddExercise = useCallback(() => {
     replaceTargetEntryIdRef.current = null;
     runNavigationAction(() => {
-      navigation.navigate('ExerciseSearch', { returnKey: route.key });
+      navigation.navigate('ExerciseSearch', {
+        returnKey: route.key,
+        multiSelect: { confirm: 'add' },
+      });
     });
   }, [navigation, route.key, runNavigationAction]);
 

@@ -693,7 +693,14 @@
     "oralCare": "Oral care",
     "oralCareHint": "Brush, floss",
     "copyFromYesterday": "Copy from yesterday",
-    "copyFromYesterdayHint": "Repeat meals"
+    "copyFromYesterdayHint": "Repeat meals",
+    "startLiveWorkout": "Start Live Workout",
+    "startLiveWorkoutHint": "Track sets, reps & rest timer",
+    "recordGpsActivity": "Record GPS Activity",
+    "logPastWorkout": "Log Past Workout",
+    "logPastWorkoutHint": "Enter sets & reps manually",
+    "logCardioActivity": "Log Cardio / Activity",
+    "logCardioActivityHint": "Enter duration, distance & calories"
   },
   "screens": {
     "foods": "Foods",
@@ -4702,6 +4709,15 @@
       "noMusclesHint": "Add its primary muscles in the exercise library to get suggestions.",
       "empty": "No alternatives found",
       "catalogUnavailable": "Free Exercise DB is unavailable, so only your library is shown."
+    },
+    "multi": {
+      "selected": "Selected",
+      "count_one": "{{count}} exercise selected",
+      "count_other": "{{count}} exercises selected",
+      "clear": "Clear",
+      "start": "Start Workout ({{selected}})",
+      "add_one": "Add {{count}} Exercise",
+      "add_other": "Add {{count}} Exercises"
     }
   },
   "foodSearch": {
@@ -5615,7 +5631,8 @@
     },
     "labels": {
       "custom": "Custom",
-      "autoCalculated": "Auto-calculated"
+      "autoCalculated": "Auto-calculated",
+      "pace": "Pace {{pace}} /{{unit}} (calculated)"
     },
     "accessibility": {
       "activityName": "Activity name",

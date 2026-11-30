@@ -12,7 +12,6 @@ import {
   TouchableOpacity,
   Pressable,
   Keyboard,
-  Alert,
 } from 'react-native';
 import FadeView from '../components/FadeView';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
@@ -263,7 +262,10 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
     // Plain Add: drop any pending replace target so a cancelled replace can't
     // misroute this add.
     setReplaceTarget(null);
-    navigation.navigate('ExerciseSearch', { returnKey: route.key });
+    navigation.navigate('ExerciseSearch', {
+      returnKey: route.key,
+      multiSelect: { confirm: 'add' },
+    });
   }, [setReplaceTarget, navigation, route.key]);
 
   // ⋮ "Replace exercise": the next ExerciseSearch return swaps this entry in
@@ -304,7 +306,11 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
     });
   }, [t]);
 
-  const handleFinish = useCallback(() => {
+  // Offline the save never sets the mutations' pending state, so a second
+  // tap while the first is queuing would log the workout twice.
+  const savingRef = useRef(false);
+  const handleFinish = useCallback(async () => {
+    if (savingRef.current) return;
     if (!submission.canSave) {
       Toast.show({
         type: 'error',
@@ -316,101 +322,89 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
       return;
     }
 
-    const alertTitle = isEditMode
-      ? t('workoutAdd.saveChangesTitle', { defaultValue: 'Save Changes?' })
-      : t('workoutAdd.saveWorkoutTitle', { defaultValue: 'Save Workout?' });
-    const alertMessage = `Save "${submission.name}" with ${submission.exerciseCount} exercise(s)?`;
-
-    Alert.alert(alertTitle, alertMessage, [
-      {
-        text: t('workoutAdd.cancel', { defaultValue: 'Cancel' }),
-        style: 'cancel',
-      },
-      {
-        text: t('workoutAdd.save', { defaultValue: 'Save' }),
-        onPress: async () => {
+    // One tap saves: the Save buttons already collapse repeated presses, and
+    // a confirm here only slowed every save.
+    savingRef.current = true;
+    try {
+      if (isEditMode && session) {
+        const payload: UpdatePresetSessionRequest = {
+          name: submission.name,
+          entry_date: submission.entryDate,
+          ...(exercisesModifiedRef.current
+            ? { exercises: submission.payloadExercises }
+            : {}),
+        };
+        const revision =
+          session.revision != null ? Number(session.revision) : null;
+        const queueEdit = () =>
+          queueWorkoutUpdate(
+            session.id,
+            payload,
+            revision,
+            submission.entryDate
+          );
+        let savedOffline = false;
+        if (isServerKnownUnreachable()) {
+          savedOffline = await queueEdit();
+        }
+        if (!savedOffline) {
           try {
-            if (isEditMode && session) {
-              const payload: UpdatePresetSessionRequest = {
-                name: submission.name,
-                entry_date: submission.entryDate,
-                ...(exercisesModifiedRef.current
-                  ? { exercises: submission.payloadExercises }
-                  : {}),
-              };
-              const revision =
-                session.revision != null ? Number(session.revision) : null;
-              const queueEdit = () =>
-                queueWorkoutUpdate(
-                  session.id,
-                  payload,
-                  revision,
-                  submission.entryDate
-                );
-              let savedOffline = false;
-              if (isServerKnownUnreachable()) {
-                savedOffline = await queueEdit();
-              }
-              if (!savedOffline) {
-                try {
-                  await updateSession({ id: session.id, payload });
-                } catch (error) {
-                  if (!(await queueAfterConnectionFailure(error, queueEdit))) {
-                    throw error;
-                  }
-                  savedOffline = true;
-                }
-              }
-              if (savedOffline) showSavedOnPhone();
-              invalidateUpdateCache(submission.entryDate);
-              navigation.pop(2);
-            } else {
-              const payload: CreatePresetSessionRequest = {
-                name: submission.name,
-                entry_date: submission.entryDate,
-                source: 'sparky',
-                // Manual form logs are done by definition; stamp them
-                // finished so they derive as completed, not in progress.
-                finished_at: new Date().toISOString(),
-                exercises: submission.payloadExercises,
-              };
-              const queueCreate = () => queueWorkoutCreate(payload);
-              let savedOffline = false;
-              if (isServerKnownUnreachable()) {
-                savedOffline = await queueCreate();
-              }
-              if (!savedOffline) {
-                try {
-                  await createSession(payload);
-                } catch (error) {
-                  if (
-                    !(await queueAfterConnectionFailure(error, queueCreate))
-                  ) {
-                    throw error;
-                  }
-                  savedOffline = true;
-                }
-              }
-              if (savedOffline) showSavedOnPhone();
-              await discardDraft();
-              invalidateCreateCache(submission.entryDate);
-              navigation.pop(popCount);
-            }
+            await updateSession({ id: session.id, payload });
           } catch (error) {
-            addLog(`Failed to save workout: ${error}`, 'ERROR');
-            Toast.show({
-              type: 'error',
-              text1: t('workoutAdd.saveFailed', {
-                defaultValue: 'Failed to save workout',
-              }),
-              text2: t('workoutAdd.tryAgain', {
-                defaultValue: 'Please try again.',
-              }),
-            });
+            if (!(await queueAfterConnectionFailure(error, queueEdit))) {
+              throw error;
+            }
+            savedOffline = true;
           }
-        },
-      },
-    ]);
+        }
+        if (savedOffline) showSavedOnPhone();
+        invalidateUpdateCache(submission.entryDate);
+        navigation.pop(2);
+      } else {
+        const payload: CreatePresetSessionRequest = {
+          name: submission.name,
+          entry_date: submission.entryDate,
+          source: 'sparky',
+          // Manual form logs are done by definition; stamp them
+          // finished so they derive as completed, not in progress.
+          finished_at: new Date().toISOString(),
+          exercises: submission.payloadExercises,
+        };
+        const queueCreate = () => queueWorkoutCreate(payload);
+        let savedOffline = false;
+        if (isServerKnownUnreachable()) {
+          savedOffline = await queueCreate();
+        }
+        if (!savedOffline) {
+          try {
+            await createSession(payload);
+          } catch (error) {
+            if (!(await queueAfterConnectionFailure(error, queueCreate))) {
+              throw error;
+            }
+            savedOffline = true;
+          }
+        }
+        if (savedOffline) showSavedOnPhone();
+        await discardDraft();
+        invalidateCreateCache(submission.entryDate);
+        navigation.pop(popCount);
+      }
+    } catch (error) {
+      addLog(`Failed to save workout: ${error}`, 'ERROR');
+      Toast.show({
+        type: 'error',
+        text1: t('workoutAdd.saveFailed', {
+          defaultValue: 'Failed to save workout',
+        }),
+        text2: t('workoutAdd.tryAgain', {
+          defaultValue: 'Please try again.',
+        }),
+      });
+    }
+    // No `finally` (the React compiler bails on it); the catch above takes
+    // every failure, so this always runs.
+    savingRef.current = false;
   }, [
     submission,
     isEditMode,

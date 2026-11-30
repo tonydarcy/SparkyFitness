@@ -19,11 +19,14 @@ import {
 import { CommonActions } from '@react-navigation/native';
 import Toast from 'react-native-toast-message';
 import Button from '../components/ui/Button';
+import FooterActionBar from '../components/FooterActionBar';
 import StatusView from '../components/StatusView';
 import { useCSSVariable } from 'uniwind';
 import { useQueryClient } from '@tanstack/react-query';
 import Icon from '../components/Icon';
 import SafeImage from '../components/SafeImage';
+import { KeyboardStickyView } from 'react-native-keyboard-controller';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import SegmentedControl from '../components/SegmentedControl';
 import {
   CATEGORY_ICON_MAP,
@@ -78,7 +81,19 @@ const ExerciseSearchScreen: React.FC<ExerciseSearchScreenProps> = ({
   navigation,
   route,
 }) => {
-  const { returnKey, replaceFor } = route.params;
+  const { returnKey, replaceFor, multiSelect } = route.params;
+  // Multi-select: taps collect exercises and one button returns them all.
+  const insets = useSafeAreaInsets();
+  const [picked, setPicked] = useState<Exercise[]>([]);
+  // Online rows are keyed by the provider's id but picked as the imported
+  // library exercise, so remember which import each online row became.
+  const [pickedExternal, setPickedExternal] = useState<Record<string, string>>(
+    {}
+  );
+  const pickedIds = useMemo(
+    () => new Set(picked.map((exercise) => String(exercise.id))),
+    [picked]
+  );
   const { t } = useTranslation();
 
   const queryClient = useQueryClient();
@@ -176,6 +191,14 @@ const ExerciseSearchScreen: React.FC<ExerciseSearchScreenProps> = ({
 
   const handleSelectExercise = useCallback(
     (exercise: Exercise) => {
+      if (multiSelect && !replaceFor) {
+        setPicked((current) =>
+          current.some((e) => String(e.id) === String(exercise.id))
+            ? current.filter((e) => String(e.id) !== String(exercise.id))
+            : [...current, exercise]
+        );
+        return;
+      }
       navigation.dispatch({
         ...CommonActions.setParams({
           selectedExercise: exercise,
@@ -185,8 +208,25 @@ const ExerciseSearchScreen: React.FC<ExerciseSearchScreenProps> = ({
       });
       navigation.goBack();
     },
-    [returnKey, navigation]
+    [returnKey, navigation, multiSelect, replaceFor]
   );
+
+  const handleConfirmPicked = useCallback(() => {
+    if (picked.length === 0) return;
+    // A double tap would otherwise go back twice and leave the form too.
+    runNavigationAction(() => {
+      navigation.dispatch({
+        ...CommonActions.setParams({
+          selectedExercises: picked,
+          selectionNonce: Date.now(),
+        }),
+        source: returnKey,
+      });
+      navigation.goBack();
+    });
+  }, [picked, returnKey, navigation, runNavigationAction]);
+
+  const isMultiPick = multiSelect != null && !replaceFor;
 
   const importInFlightRef = useRef(false);
   const handleImportExercise = useCallback(
@@ -194,6 +234,16 @@ const ExerciseSearchScreen: React.FC<ExerciseSearchScreenProps> = ({
       // `importingExerciseId` only disables the rows after a re-render; the ref
       // blocks a second tap landing before that.
       if (importInFlightRef.current) return;
+      // Multi-select: a second tap on an online row unpicks it without
+      // importing again.
+      const importedId = pickedExternal[item.id];
+      if (isMultiPick && importedId != null) {
+        setPicked((current) =>
+          current.filter((e) => String(e.id) !== importedId)
+        );
+        setPickedExternal(({ [item.id]: _removed, ...rest }) => rest);
+        return;
+      }
       importInFlightRef.current = true;
       setImportingExerciseId(item.id);
       try {
@@ -204,7 +254,19 @@ const ExerciseSearchScreen: React.FC<ExerciseSearchScreenProps> = ({
         // The import doesn't block the back swipe/button; selecting from an
         // unfocused route would dispatch to the form and pop it.
         if (navigation.isFocused()) {
-          handleSelectExercise(exercise);
+          if (isMultiPick) {
+            setPicked((current) =>
+              current.some((e) => String(e.id) === String(exercise.id))
+                ? current
+                : [...current, exercise]
+            );
+            setPickedExternal((current) => ({
+              ...current,
+              [item.id]: String(exercise.id),
+            }));
+          } else {
+            handleSelectExercise(exercise);
+          }
         }
       } catch (error) {
         // apiFetch already logs the failure; surface it so the tap isn't silent.
@@ -221,7 +283,14 @@ const ExerciseSearchScreen: React.FC<ExerciseSearchScreenProps> = ({
       importInFlightRef.current = false;
       setImportingExerciseId(null);
     },
-    [queryClient, handleSelectExercise, navigation, t]
+    [
+      queryClient,
+      handleSelectExercise,
+      navigation,
+      t,
+      isMultiPick,
+      pickedExternal,
+    ]
   );
 
   const handlePreviewExercise = useCallback(
@@ -230,11 +299,13 @@ const ExerciseSearchScreen: React.FC<ExerciseSearchScreenProps> = ({
         navigation.navigate('ExerciseDetail', {
           item,
           hideWorkoutActions: true,
-          selectionReturnKey: returnKey,
+          // While picking several, Add from the preview would leave with
+          // just that one and drop the rest of the selection.
+          ...(isMultiPick ? {} : { selectionReturnKey: returnKey }),
         });
       });
     },
-    [runNavigationAction, navigation, returnKey]
+    [runNavigationAction, navigation, returnKey, isMultiPick]
   );
 
   const handlePreviewExternalExercise = useCallback(
@@ -245,13 +316,13 @@ const ExerciseSearchScreen: React.FC<ExerciseSearchScreenProps> = ({
           hideWorkoutActions: true,
           // Only importable sources get the Add action; a nutritionix preview
           // is read-only because mobile has no import path for it.
-          ...(isImportableExerciseSource(item.source)
+          ...(isImportableExerciseSource(item.source) && !isMultiPick
             ? { selectionReturnKey: returnKey }
             : {}),
         });
       });
     },
-    [runNavigationAction, navigation, returnKey, t]
+    [runNavigationAction, navigation, returnKey, t, isMultiPick]
   );
 
   const handleSelectAlternative = useCallback(
@@ -341,6 +412,16 @@ const ExerciseSearchScreen: React.FC<ExerciseSearchScreenProps> = ({
                 </Text>
               )}
             </View>
+            {pickedIds.has(String(item.id)) ? (
+              <Icon
+                name="checkmark-circle-filled"
+                size={22}
+                color={accentColor}
+                accessibilityLabel={t('exerciseSearch.multi.selected', {
+                  defaultValue: 'Selected',
+                })}
+              />
+            ) : null}
           </TouchableOpacity>
           <TouchableOpacity
             className="px-4 py-3"
@@ -360,6 +441,7 @@ const ExerciseSearchScreen: React.FC<ExerciseSearchScreenProps> = ({
     [
       handleSelectExercise,
       handlePreviewExercise,
+      pickedIds,
       isNavigationLocked,
       importingExerciseId,
       accentColor,
@@ -672,6 +754,16 @@ const ExerciseSearchScreen: React.FC<ExerciseSearchScreenProps> = ({
               </Text>
             )}
           </View>
+          {pickedExternal[item.id] != null ? (
+            <Icon
+              name="checkmark-circle-filled"
+              size={22}
+              color={accentColor}
+              accessibilityLabel={t('exerciseSearch.multi.selected', {
+                defaultValue: 'Selected',
+              })}
+            />
+          ) : null}
         </TouchableOpacity>
         <TouchableOpacity
           className="px-4 py-3"
@@ -995,6 +1087,48 @@ const ExerciseSearchScreen: React.FC<ExerciseSearchScreenProps> = ({
 
       {/* Tab content */}
       {renderTabContent()}
+
+      {multiSelect && picked.length > 0 ? (
+        <KeyboardStickyView offset={{ closed: 0, opened: insets.bottom }}>
+          <FooterActionBar>
+            <View className="flex-row items-center pt-3" style={{ gap: 12 }}>
+              <Text className="flex-1 text-sm text-text-secondary">
+                {t('exerciseSearch.multi.count', {
+                  defaultValue: '{{count}} exercises selected',
+                  defaultValue_one: '{{count}} exercise selected',
+                  defaultValue_other: '{{count}} exercises selected',
+                  count: picked.length,
+                })}
+              </Text>
+              <Button
+                variant="ghost"
+                onPress={() => {
+                  setPicked([]);
+                  setPickedExternal({});
+                }}
+              >
+                {t('exerciseSearch.multi.clear', { defaultValue: 'Clear' })}
+              </Button>
+              <Button
+                testID="exercise-search-confirm"
+                onPress={handleConfirmPicked}
+              >
+                {multiSelect.confirm === 'start'
+                  ? t('exerciseSearch.multi.start', {
+                      defaultValue: 'Start Workout ({{selected}})',
+                      selected: picked.length,
+                    })
+                  : t('exerciseSearch.multi.add', {
+                      defaultValue: 'Add {{count}} Exercises',
+                      defaultValue_one: 'Add {{count}} Exercise',
+                      defaultValue_other: 'Add {{count}} Exercises',
+                      count: picked.length,
+                    })}
+              </Button>
+            </View>
+          </FooterActionBar>
+        </KeyboardStickyView>
+      ) : null}
     </View>
   );
 };

@@ -45,6 +45,8 @@ import type { RootStackScreenProps } from '../types/navigation';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { energyUnitLabel } from '../utils/energyUnit';
 import EnergyFormInput from '../components/EnergyFormInput';
+import { manualActivityPaceSeconds } from '../utils/activityPace';
+import { formatPace } from '../utils/gpsRecording';
 
 type Props = RootStackScreenProps<'ActivityAdd'>;
 
@@ -111,6 +113,8 @@ const ActivityAddScreen: React.FC<Props> = ({ navigation, route }) => {
   const { preferences } = usePreferences();
   const distanceUnit =
     (preferences?.default_distance_unit as 'km' | 'miles') ?? 'km';
+  // Read-only pace from what was typed, in the distance unit shown.
+  const pace = manualActivityPaceSeconds(state.duration, state.distance);
   const { getImageSource } = useExerciseImageSource();
 
   const [isNameEditing, setIsNameEditing] = useState(false);
@@ -455,6 +459,19 @@ const ActivityAddScreen: React.FC<Props> = ({ navigation, route }) => {
               keyboardType="decimal-pad"
               returnKeyType="done"
             />
+            {pace != null ? (
+              <Text
+                testID="activity-pace"
+                className="text-xs text-text-muted mt-1"
+                style={{ fontVariant: ['tabular-nums'] }}
+              >
+                {t('activityAdd.labels.pace', {
+                  defaultValue: 'Pace {{pace}} /{{unit}} (calculated)',
+                  pace: formatPace(pace),
+                  unit: distanceUnit === 'miles' ? 'mi' : 'km',
+                })}
+              </Text>
+            ) : null}
           </View>
 
           {/* Calories */}
