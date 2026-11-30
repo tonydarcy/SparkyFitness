@@ -1579,3 +1579,131 @@ export function createWorkoutPlaybackDraftFromSession(
 
   return draft;
 }
+
+/**
+ * Rebuild a draft after its exercise list changed, moving the active set and
+ * the rest timer's target along with their exercises. `map` gives each old
+ * exercise index its new one, or null when that exercise is gone.
+ */
+function withRemappedExercises(
+  draft: WorkoutPlaybackDraft,
+  exercises: WorkoutPlaybackExerciseDraft[],
+  map: (oldIndex: number) => number | null
+): WorkoutPlaybackDraft {
+  const rest = draft.rest_timer;
+  const restTarget =
+    rest.target_exercise_index === undefined
+      ? undefined
+      : map(rest.target_exercise_index);
+  const next: WorkoutPlaybackDraft = {
+    ...draft,
+    exercises,
+    rest_timer:
+      restTarget === null
+        ? {
+            ...rest,
+            target_exercise_index: undefined,
+            target_set_index: undefined,
+          }
+        : { ...rest, target_exercise_index: restTarget },
+  };
+  if (
+    restTarget === null &&
+    next.rest_timer.state !== 'idle' &&
+    isWorkoutPlaybackComplete(next)
+  ) {
+    // The rest was before a set that is gone and nothing is left to do.
+    next.rest_timer = {
+      ...next.rest_timer,
+      state: 'idle',
+      remaining_seconds: next.rest_timer.duration_seconds,
+      target_end_timestamp_ms: null,
+    };
+  }
+  const active = map(draft.active_exercise_index);
+  if (active !== null) {
+    next.active_exercise_index = active;
+  } else {
+    const firstOpen =
+      listWorkoutSetPointers(next).find(
+        (pointer) => !getSetByPointer(next, pointer)?.completed
+      ) ?? fallbackPointer(next);
+    next.active_exercise_index = firstOpen.exerciseIndex;
+    next.active_set_index = firstOpen.setIndex;
+  }
+  return touchDraft(next);
+}
+
+/**
+ * Add an exercise to the end of a workout in progress. When every set so far
+ * is done, the player moves on to the new exercise.
+ */
+export function appendExerciseToWorkoutDraft(
+  draft: WorkoutPlaybackDraft,
+  exercise: Exercise
+): WorkoutPlaybackDraft {
+  const template = createWorkoutPlaybackDraftFromExercise(
+    exercise,
+    draft.entry_date
+  ).exercises[0];
+  if (!template) return draft;
+  // Not started yet: its time (and so its calories) starts when the player
+  // reaches it, not when it was added.
+  const added = { ...template, started_at: null, ended_at: null };
+  const exercises = [...draft.exercises, added];
+  const next = withRemappedExercises(draft, exercises, (index) => index);
+  const current = getSetByPointer(next, getCurrentWorkoutSetPointer(next));
+  if (current && !current.completed) return next;
+  return setWorkoutPlaybackPointer(next, {
+    exerciseIndex: exercises.length - 1,
+    setIndex: 0,
+  });
+}
+
+/** Remove an exercise from a workout in progress (never the last one). */
+export function removeExerciseFromWorkoutDraft(
+  draft: WorkoutPlaybackDraft,
+  exerciseIndex: number
+): WorkoutPlaybackDraft {
+  if (draft.exercises.length <= 1 || !draft.exercises[exerciseIndex]) {
+    return draft;
+  }
+  return withRemappedExercises(
+    draft,
+    draft.exercises.filter((_, index) => index !== exerciseIndex),
+    (index) =>
+      index === exerciseIndex ? null : index > exerciseIndex ? index - 1 : index
+  );
+}
+
+/** Swap an exercise with its neighbour (`direction` -1 up, 1 down). */
+export function moveExerciseInWorkoutDraft(
+  draft: WorkoutPlaybackDraft,
+  exerciseIndex: number,
+  direction: -1 | 1
+): WorkoutPlaybackDraft {
+  const target = exerciseIndex + direction;
+  const moving = draft.exercises[exerciseIndex];
+  const other = draft.exercises[target];
+  if (!moving || !other) return draft;
+  const exercises = [...draft.exercises];
+  exercises[exerciseIndex] = other;
+  exercises[target] = moving;
+  return withRemappedExercises(draft, exercises, (index) =>
+    index === exerciseIndex ? target : index === target ? exerciseIndex : index
+  );
+}
+
+/** Put a removed exercise back at its place (undo of a removal). */
+export function insertExerciseIntoWorkoutDraft(
+  draft: WorkoutPlaybackDraft,
+  exerciseIndex: number,
+  exercise: WorkoutPlaybackExerciseDraft
+): WorkoutPlaybackDraft {
+  const at = Math.min(Math.max(0, exerciseIndex), draft.exercises.length);
+  const exercises = [...draft.exercises];
+  exercises.splice(at, 0, exercise);
+  return withRemappedExercises(draft, exercises, (index) =>
+    index >= at ? index + 1 : index
+  );
+}
