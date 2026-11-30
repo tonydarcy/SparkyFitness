@@ -71,6 +71,8 @@ import { exerciseByIdOptions } from '@/hooks/Exercises/useExercises';
 import {
   createWorkoutPlaybackRouteState,
   createWorkoutPlaybackRouteStateFromExercise,
+  clearWorkoutPlaybackDraftFromStorage,
+  loadWorkoutPlaybackDraftFromStorage,
 } from '@/utils/workoutPlayback';
 import {
   Exercise,
@@ -102,6 +104,16 @@ const ExerciseCard = ({
   const { user } = useAuth();
   const { activeUserId, hasWritePermission } = useActiveUser();
   const canLinkWorkouts = hasWritePermission('diary');
+  // An unfinished workout left in this browser for this person and day
+  // (stored per person, so a shared browser never shows someone else's).
+  const [draftCheck, setDraftCheck] = useState(0);
+  const unfinishedWorkout = useMemo(
+    () =>
+      canLinkWorkouts && activeUserId && draftCheck >= 0
+        ? loadWorkoutPlaybackDraftFromStorage(activeUserId, selectedDate)
+        : null,
+    [canLinkWorkouts, activeUserId, selectedDate, draftCheck]
+  );
   const { loggingLevel, energyUnit, convertEnergy, getEnergyUnitString } =
     usePreferences();
   debug(
@@ -769,6 +781,44 @@ const ExerciseCard = ({
         </div>
       </CardHeader>
       <CardContent>
+        {unfinishedWorkout && (
+          <div
+            className="mb-4 flex flex-col gap-2 rounded-md border border-primary/40 bg-primary/5 p-3 sm:flex-row sm:items-center sm:justify-between"
+            data-testid="unfinished-workout-banner"
+          >
+            <p className="text-sm">
+              {t(
+                'exerciseCard.unfinishedWorkout',
+                'Unfinished workout: {{name}}',
+                { name: unfinishedWorkout.name }
+              )}
+            </p>
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  clearWorkoutPlaybackDraftFromStorage(
+                    activeUserId,
+                    selectedDate
+                  );
+                  setDraftCheck((n) => n + 1);
+                }}
+              >
+                {t('exercise.workoutPlaybackDialog.discard', 'Discard')}
+              </Button>
+              <Button
+                size="sm"
+                onClick={() =>
+                  navigate(`/workout-playback?date=${selectedDate}`)
+                }
+              >
+                <Play className="w-4 h-4" />
+                {t('exerciseCard.resumeWorkout', 'Resume')}
+              </Button>
+            </div>
+          </div>
+        )}
         <RunProgramBanner date={selectedDate} />
         {uncompletedActivePlans.map((plan: WorkoutPlanTemplate) => {
           const distinctSessions = getDistinctSessionsForPlan(plan);

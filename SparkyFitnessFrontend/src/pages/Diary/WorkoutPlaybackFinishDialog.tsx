@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import { formatWorkoutVolume } from '@/utils/workoutPlayback';
 import { formatSecondsClock } from '@/utils/timeFormatters';
 import WorkoutFeedbackPanel from './WorkoutFeedbackPanel';
 
@@ -40,7 +41,8 @@ export default function WorkoutPlaybackFinishDialog({
   onClose,
 }: WorkoutPlaybackFinishDialogProps) {
   const { t } = useTranslation();
-  const { energyUnit, convertEnergy, getEnergyUnitString } = usePreferences();
+  const { energyUnit, convertEnergy, getEnergyUnitString, weightUnit } =
+    usePreferences();
 
   const calories = summary
     ? Math.round(convertEnergy(summary.caloriesKcal, 'kcal', energyUnit))
@@ -62,7 +64,7 @@ export default function WorkoutPlaybackFinishDialog({
         },
         {
           label: t('exercise.workoutFinishSummary.volume', 'Volume'),
-          value: `${Number(summary.volume.toFixed(1))}`,
+          value: formatWorkoutVolume(summary.volume, weightUnit),
         },
       ]
     : [];

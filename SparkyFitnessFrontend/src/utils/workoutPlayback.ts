@@ -1711,3 +1711,70 @@ export function insertExerciseIntoWorkoutDraft(
     index >= at ? index + 1 : index
   );
 }
+
+/**
+ * Workout volume (sum of weight x reps, stored in kg) in the lifter's weight
+ * unit, with that unit, e.g. "1234.5 lbs".
+ */
+export function formatWorkoutVolume(volumeKg: number, weightUnit: string) {
+  const isPounds = weightUnit === 'lbs' || weightUnit === 'st_lbs';
+  const value = isPounds ? volumeKg * 2.20462262 : volumeKg;
+  return `${Number(value.toFixed(1))} ${isPounds ? 'lbs' : 'kg'}`;
+}
+
+/**
+ * Put a removed set back where it was (the undo of
+ * `removeWorkoutSetFromExercise`). Does nothing when the exercise at that
+ * index is no longer the one the set came from.
+ */
+export function restoreRemovedWorkoutSet(
+  draft: WorkoutPlaybackDraft,
+  pointer: WorkoutSetPointer,
+  exerciseId: string | null,
+  set: WorkoutPlaybackSetDraft
+): WorkoutPlaybackDraft {
+  const exercise = draft.exercises[pointer.exerciseIndex];
+  if (!exercise || exercise.exercise_id !== exerciseId) {
+    return draft;
+  }
+  const sets = [...exercise.sets];
+  sets.splice(Math.min(pointer.setIndex, sets.length), 0, set);
+  return touchDraft({
+    ...draft,
+    exercises: draft.exercises.map((current, index) =>
+      index === pointer.exerciseIndex
+        ? {
+            ...current,
+            sets: sets.map((s, setIndex) => ({
+              ...s,
+              set_number: setIndex + 1,
+            })),
+          }
+        : current
+    ),
+  });
+}
+
+/**
+ * Add or take seconds off a running or paused rest (never below zero).
+ */
+export function adjustWorkoutPlaybackRest(
+  draft: WorkoutPlaybackDraft,
+  deltaSeconds: number,
+  nowMs: number = Date.now()
+): WorkoutPlaybackDraft {
+  const timer = draft.rest_timer;
+  if (timer.state === 'idle') {
+    return draft;
+  }
+  const remaining = Math.max(
+    0,
+    getWorkoutPlaybackRestRemainingSeconds(timer, nowMs) + deltaSeconds
+  );
+  return setWorkoutPlaybackRestTimer(draft, {
+    ...timer,
+    remaining_seconds: remaining,
+    target_end_timestamp_ms:
+      timer.state === 'running' ? nowMs + remaining * 1000 : null,
+  });
+}
