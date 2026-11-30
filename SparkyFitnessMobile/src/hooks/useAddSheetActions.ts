@@ -279,7 +279,14 @@ export function useAddSheetActions({
               onPress: () => {
                 if (draft.type === 'workout') {
                   navigateFromSheet('WorkoutAdd');
-                } else {
+                } else if (
+                  // An activity has no offline save, so resuming one needs
+                  // the server even when this flow started from Log Workout.
+                  checkServerConnected(
+                    'addSheetActions.configureForExercise',
+                    'Configure your server connection in Settings to add an exercise.'
+                  )
+                ) {
                   navigateFromSheet('ActivityAdd');
                 }
               },

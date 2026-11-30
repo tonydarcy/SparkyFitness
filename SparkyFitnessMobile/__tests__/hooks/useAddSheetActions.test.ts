@@ -394,6 +394,24 @@ describe('useAddSheetActions workout entry while offline', () => {
     alertSpy.mockRestore();
   });
 
+  it('does not resume an activity draft from Log Workout while offline', async () => {
+    setServerState('unreachable');
+    jest
+      .mocked(loadActiveDraft)
+      .mockResolvedValue({ type: 'activity' } as Awaited<
+        ReturnType<typeof loadActiveDraft>
+      >);
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+
+    await render().handleLogWorkout();
+    const buttons = alertSpy.mock.calls[0][2] ?? [];
+    buttons.find((b) => b.text === 'Resume Draft')?.onPress?.();
+
+    expect(navigatedTo('ActivityAdd')).toBe(false);
+    expect(alertSpy).toHaveBeenLastCalledWith('Offline', expect.any(String));
+    alertSpy.mockRestore();
+  });
+
   it('opens Log Activity when connected', async () => {
     setServerState('connected');
     jest.mocked(loadActiveDraft).mockResolvedValue(null);

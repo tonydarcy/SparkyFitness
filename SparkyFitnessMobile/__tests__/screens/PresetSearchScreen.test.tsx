@@ -166,6 +166,12 @@ describe('PresetSearchScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     __resetAppPreferencesStoreForTests();
+    // clearAllMocks keeps mockReturnValue, so reset the connection a test
+    // may have set to unreachable.
+    jest.mocked(useServerConnection).mockReturnValue({
+      status: 'connected',
+      refetch: jest.fn(),
+    } as unknown as ReturnType<typeof useServerConnection>);
     mockUseProfile.mockReturnValue({
       profile: { id: 'user-1' },
       isLoading: false,
