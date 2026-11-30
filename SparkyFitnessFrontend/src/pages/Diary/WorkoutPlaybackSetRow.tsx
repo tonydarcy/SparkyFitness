@@ -63,6 +63,8 @@ interface WorkoutPlaybackSetRowProps {
   timerStartedAtMs: number | null;
   restTime: number | null | undefined;
   notes: string | null | undefined;
+  /** Rate of perceived exertion, 1 to 10; null when not given. */
+  rpe?: number | null;
   completed: boolean;
   isNotesVisible: boolean;
   onToggleNotesVisibility: (setKey: string) => void;
@@ -97,6 +99,7 @@ const WorkoutPlaybackSetRow = ({
   timerStartedAtMs,
   restTime,
   notes,
+  rpe,
   completed,
   isNotesVisible,
   onToggleNotesVisibility,
@@ -415,6 +418,38 @@ const WorkoutPlaybackSetRow = ({
             </Button>
           </div>
 
+          {isNotesVisible && (
+            <div className="flex items-center gap-2">
+              <label
+                className="text-xs text-muted-foreground"
+                htmlFor={`rpe-${exerciseKey}-${setIndex}`}
+              >
+                {t('workout.rpe', 'RPE')}
+              </label>
+              <Input
+                id={`rpe-${exerciseKey}-${setIndex}`}
+                type="number"
+                inputMode="decimal"
+                min={1}
+                max={10}
+                step={0.5}
+                className="h-8 w-20"
+                value={rpe ?? ''}
+                onClick={(event) => event.stopPropagation()}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  const parsed = Number(value);
+                  onSetFieldChange(
+                    pointer,
+                    'rpe',
+                    value === '' || !Number.isFinite(parsed)
+                      ? null
+                      : Math.min(10, Math.max(1, parsed))
+                  );
+                }}
+              />
+            </div>
+          )}
           {isNotesVisible && (
             <Textarea
               aria-label={t(

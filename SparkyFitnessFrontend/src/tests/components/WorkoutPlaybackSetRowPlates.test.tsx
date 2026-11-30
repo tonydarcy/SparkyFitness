@@ -64,3 +64,28 @@ describe('WorkoutPlaybackSetRow plate calculator action', () => {
     ).toBeNull();
   });
 });
+
+describe('WorkoutPlaybackSetRow RPE', () => {
+  it('records RPE, clamped to 1 to 10, with the set note open', () => {
+    const onSetFieldChange = jest.fn();
+    renderRow({ isNotesVisible: true, onSetFieldChange });
+    const input = screen.getByLabelText('RPE');
+    fireEvent.change(input, { target: { value: '8.5' } });
+    expect(onSetFieldChange).toHaveBeenLastCalledWith(
+      { exerciseIndex: 0, setIndex: 2 },
+      'rpe',
+      8.5
+    );
+    fireEvent.change(input, { target: { value: '14' } });
+    expect(onSetFieldChange).toHaveBeenLastCalledWith(
+      { exerciseIndex: 0, setIndex: 2 },
+      'rpe',
+      10
+    );
+  });
+
+  it('hides RPE while the set note is closed', () => {
+    renderRow();
+    expect(screen.queryByLabelText('RPE')).toBeNull();
+  });
+});
