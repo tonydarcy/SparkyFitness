@@ -33,6 +33,8 @@ interface AddExerciseDialogProps {
     'suggested' | 'my-exercises' | 'workout-preset' | 'online' | 'custom';
   /** Set when replacing an exercise: adds a ranked "Suggested" tab. */
   replaceFor?: ExerciseReplaceContext;
+  /** Overrides the dialog title (e.g. "Start Workout" when picking a preset to play). */
+  title?: string;
 }
 
 type AddExerciseDialogTab = NonNullable<AddExerciseDialogProps['initialTab']>;
@@ -44,6 +46,7 @@ const AddExerciseDialog = ({
   mode,
   onWorkoutPresetSelected,
   initialTab,
+  title,
   replaceFor,
 }: AddExerciseDialogProps) => {
   const { t } = useTranslation();
@@ -81,15 +84,19 @@ const AddExerciseDialog = ({
     exercise: Exercise,
     sourceMode: 'internal' | 'external'
   ) => {
-    toast({
-      title: t('common.success', 'Success'),
-      description: replaceFor
-        ? t('exercise.addExerciseDialog.replaceSuccess', 'Exercise replaced')
-        : t(
-            'exercise.addExerciseDialog.addSuccess',
-            'Exercise added successfully'
-          ),
-    });
+    // In the Diary, picking an exercise only opens the entry form, so nothing
+    // has been added yet: the form's own save confirms it.
+    if (mode !== 'diary' || replaceFor) {
+      toast({
+        title: t('common.success', 'Success'),
+        description: replaceFor
+          ? t('exercise.addExerciseDialog.replaceSuccess', 'Exercise replaced')
+          : t(
+              'exercise.addExerciseDialog.addSuccess',
+              'Exercise added successfully'
+            ),
+      });
+    }
     addExercise(exercise, sourceMode);
     onOpenChange(false);
   };
@@ -98,19 +105,38 @@ const AddExerciseDialog = ({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         requireConfirmation
+        // Only the Add Custom tab holds typed input worth confirming.
+        confirmWhen={activeTab === 'custom'}
         className="sm:max-w-[800px] overflow-y-auto max-h-[90vh]"
       >
         <DialogHeader>
           <DialogTitle className="text-center">
-            {replaceFor
-              ? t('exercise.addExerciseDialog.replaceTitle', 'Replace Exercise')
-              : t('exercise.addExerciseDialog.title', 'Add Exercise')}
+            {title
+              ? title
+              : replaceFor
+                ? t(
+                    'exercise.addExerciseDialog.replaceTitle',
+                    'Replace Exercise'
+                  )
+                : mode === 'diary'
+                  ? t('exercise.addExerciseDialog.diaryTitle', 'Log Exercise')
+                  : t('exercise.addExerciseDialog.title', 'Add Exercise')}
           </DialogTitle>
           <DialogDescription className="text-center">
-            {t(
-              'exercise.addExerciseDialog.description',
-              'Add a new exercise to your database, either by creating a custom one or importing from an external source.'
-            )}
+            {mode === 'diary'
+              ? t(
+                  'exercise.addExerciseDialog.diaryDescription',
+                  'Pick an exercise or a workout preset to add to this day.'
+                )
+              : mode === 'preset' || mode === 'workout-plan'
+                ? t(
+                    'exercise.addExerciseDialog.pickDescription',
+                    'Pick an exercise from your library, search online, or create a custom one.'
+                  )
+                : t(
+                    'exercise.addExerciseDialog.description',
+                    'Add a new exercise to your database, either by creating a custom one or importing from an external source.'
+                  )}
           </DialogDescription>
         </DialogHeader>
         <Tabs

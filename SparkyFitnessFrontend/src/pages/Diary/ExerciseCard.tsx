@@ -718,8 +718,12 @@ const ExerciseCard = ({
                     size="default"
                     variant="outline"
                     onClick={handleStartWorkoutPlayback}
+                    aria-label={t('exerciseCard.startWorkout', 'Start Workout')}
                   >
                     <Play className="w-4 h-4" />
+                    <span className="hidden sm:inline">
+                      {t('exerciseCard.startWorkout', 'Start Workout')}
+                    </span>
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent>
@@ -730,8 +734,15 @@ const ExerciseCard = ({
             <TooltipProvider>
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button size="default" onClick={handleOpenAddDialog}>
+                  <Button
+                    size="default"
+                    onClick={handleOpenAddDialog}
+                    aria-label={t('exerciseCard.addExercise', 'Add Exercise')}
+                  >
                     <Dumbbell className="w-4 h-4" />
+                    <span className="hidden sm:inline">
+                      {t('exerciseCard.addExercise', 'Add Exercise')}
+                    </span>
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent>
@@ -749,6 +760,11 @@ const ExerciseCard = ({
             onWorkoutPresetSelected={handleWorkoutPresetSelected}
             mode="diary"
             initialTab={addDialogInitialTab}
+            title={
+              addDialogIntent === 'playback'
+                ? t('exerciseCard.startWorkoutButton', 'Start Workout')
+                : undefined
+            }
           />
         </div>
       </CardHeader>
@@ -899,9 +915,17 @@ const ExerciseCard = ({
         })}
 
         {exerciseEntries?.length === 0 ? (
-          <p className="dark:text-slate-300">
-            {t('exerciseCard.noEntries', 'No exercise entries for this day.')}
-          </p>
+          <div className="flex flex-col items-start gap-3">
+            <p className="dark:text-slate-300">
+              {t('exerciseCard.noEntries', 'No exercise entries for this day.')}
+            </p>
+            {canLinkWorkouts && (
+              <Button variant="outline" size="sm" onClick={handleOpenAddDialog}>
+                <Dumbbell className="w-4 h-4" />
+                {t('exerciseCard.logFirstExercise', 'Log an exercise')}
+              </Button>
+            )}
+          </div>
         ) : (
           <div className="space-y-4">
             {exerciseEntries?.map((entry: GroupedExerciseEntry) => {
@@ -961,7 +985,7 @@ const ExerciseCard = ({
                     {formatMinutesToHHMM(stats.totalDuration)}
                   </div>
                   <div className="text-xs text-gray-500">
-                    {t('common.minutesUnit', 'Min')}
+                    {t('exerciseCard.totalDuration', 'Duration')}
                   </div>
                 </div>
                 <div className="text-center">
@@ -981,7 +1005,7 @@ const ExerciseCard = ({
                     )}
                   </div>
                   <div className="text-xs text-gray-500">
-                    {t('common.caloriesUnit', getEnergyUnitString(energyUnit))}
+                    {getEnergyUnitString(energyUnit)}
                   </div>
                 </div>
               </div>
