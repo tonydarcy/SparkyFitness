@@ -30,13 +30,11 @@ import type {
   WorkoutPlaybackDraft,
   WorkoutPlaybackStats,
 } from '@/utils/workoutPlayback';
+import { formatWorkoutVolume } from '@/utils/workoutPlayback';
+import { usePreferences } from '@/contexts/PreferencesContext';
 import { formatSecondsClock } from '@/utils/timeFormatters';
 
 const DEFAULT_REST_DISPLAY = '0:00';
-
-function formatWorkoutVolume(totalVolume: number): string {
-  return `${Number(totalVolume.toFixed(1))}`;
-}
 
 interface WorkoutPlaybackSummaryProps {
   draft: WorkoutPlaybackDraft;
@@ -53,6 +51,7 @@ interface WorkoutPlaybackSummaryProps {
   onFinishWorkout: () => void;
   onPauseResumeRest: () => void;
   onSkipRest: () => void;
+  onAdjustRest: (deltaSeconds: number) => void;
   onSessionNotesChange: (value: string) => void;
   onLocationChange: (value: string) => void;
   onStartTimeChange: (value: string) => void;
@@ -73,11 +72,13 @@ const WorkoutPlaybackSummary = ({
   onFinishWorkout,
   onPauseResumeRest,
   onSkipRest,
+  onAdjustRest,
   onSessionNotesChange,
   onLocationChange,
   onStartTimeChange,
 }: WorkoutPlaybackSummaryProps) => {
   const { t } = useTranslation();
+  const { weightUnit } = usePreferences();
   const { data: locationSuggestions = [] } = useWorkoutLocations();
 
   const startTime = (() => {
@@ -103,10 +104,6 @@ const WorkoutPlaybackSummary = ({
           {t('common.back', 'Back')}
         </Button>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" onClick={onCloseKeepDraft}>
-            <X className="mr-1 h-4 w-4" />
-            {t('exercise.workoutPlaybackDialog.closeKeepDraft', 'Close')}
-          </Button>
           <Button type="button" variant="outline" onClick={onDiscard}>
             {t('exercise.workoutPlaybackDialog.discard', 'Discard')}
           </Button>
@@ -144,7 +141,7 @@ const WorkoutPlaybackSummary = ({
                 {t('exercise.workoutPlaybackPage.volume', 'Volume')}
               </span>
               <span className="mt-0.5 text-sm font-medium tabular-nums text-foreground">
-                {formatWorkoutVolume(totalVolume)}
+                {formatWorkoutVolume(totalVolume, weightUnit)}
               </span>
             </div>
             <div className="flex min-w-0 flex-col items-center justify-center bg-background px-1 py-2">
@@ -165,7 +162,7 @@ const WorkoutPlaybackSummary = ({
                   : restRemaining}
               </span>
               {isRestActive && (
-                <div className="mt-1 flex items-center gap-0.5">
+                <div className="mt-1 flex flex-wrap items-center justify-center gap-0.5">
                   <Button
                     type="button"
                     variant="ghost"
@@ -183,6 +180,32 @@ const WorkoutPlaybackSummary = ({
                     ) : (
                       <Play className="h-3 w-3" />
                     )}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 px-1.5 text-[11px] tabular-nums"
+                    aria-label={t(
+                      'exercise.workoutPlaybackPage.restMinus15',
+                      'Take 15 seconds off the rest'
+                    )}
+                    onClick={() => onAdjustRest(-15)}
+                  >
+                    −15s
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 px-1.5 text-[11px] tabular-nums"
+                    aria-label={t(
+                      'exercise.workoutPlaybackPage.restPlus15',
+                      'Add 15 seconds to the rest'
+                    )}
+                    onClick={() => onAdjustRest(15)}
+                  >
+                    +15s
                   </Button>
                   <Button
                     type="button"

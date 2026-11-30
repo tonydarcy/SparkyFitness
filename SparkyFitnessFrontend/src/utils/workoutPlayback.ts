@@ -19,6 +19,8 @@ import {
   type WorkoutFormat,
 } from '@workspace/shared';
 import type { WorkoutPreset, WorkoutPresetSet } from '@/types/workout';
+import { kgToLbs } from '@/utils/unitConversions';
+import type { WeightUnit } from '@/contexts/PreferencesContext';
 import type { Exercise } from '@/types/exercises';
 import { defaultSetForModality } from '@/constants/exercises';
 import { firstExerciseImage } from '@/utils/exercises';
@@ -1710,4 +1712,98 @@ export function insertExerciseIntoWorkoutDraft(
   return withRemappedExercises(draft, exercises, (index) =>
     index >= at ? index + 1 : index
   );
+}
+
+/**
+ * Workout volume (sum of weight x reps, stored in kg) in the lifter's weight
+ * unit, with that unit, e.g. "1234.5 lbs".
+ */
+export function formatWorkoutVolume(volumeKg: number, weightUnit: WeightUnit) {
+  const isPounds = weightUnit === 'lbs' || weightUnit === 'st_lbs';
+  const value = isPounds ? kgToLbs(volumeKg) : volumeKg;
+  return `${Number(value.toFixed(1))} ${isPounds ? 'lbs' : 'kg'}`;
+}
+
+/**
+ * Put a removed set back where it was (the undo of
+ * `removeWorkoutSetFromExercise`). Does nothing when the exercise at that
+ * index is no longer the one the set came from.
+ */
+export function restoreRemovedWorkoutSet(
+  draft: WorkoutPlaybackDraft,
+  pointer: WorkoutSetPointer,
+  exerciseId: string | null,
+  set: WorkoutPlaybackSetDraft
+): WorkoutPlaybackDraft {
+  const exercise = draft.exercises[pointer.exerciseIndex];
+  if (!exercise || exercise.exercise_id !== exerciseId) {
+    return draft;
+  }
+  const sets = [...exercise.sets];
+  const at = Math.min(pointer.setIndex, sets.length);
+  sets.splice(at, 0, set);
+  // Sets after the restored one moved down a place; so do the active set and
+  // a rest aimed at one of them.
+  const shift = (index: number | undefined) =>
+    index !== undefined && index >= at ? index + 1 : index;
+  const sameExercise = (index: number | undefined) =>
+    index === pointer.exerciseIndex;
+  return touchDraft({
+    ...draft,
+    active_set_index: sameExercise(draft.active_exercise_index)
+      ? (shift(draft.active_set_index) ?? 0)
+      : draft.active_set_index,
+    rest_timer: sameExercise(draft.rest_timer.target_exercise_index)
+      ? {
+          ...draft.rest_timer,
+          target_set_index: shift(draft.rest_timer.target_set_index),
+        }
+      : draft.rest_timer,
+    exercises: draft.exercises.map((current, index) =>
+      index === pointer.exerciseIndex
+        ? {
+            ...current,
+            sets: sets.map((s, setIndex) => ({
+              ...s,
+              set_number: setIndex + 1,
+            })),
+          }
+        : current
+    ),
+  });
+}
+
+/**
+ * Add or take seconds off a running or paused rest (never below zero).
+ */
+export function adjustWorkoutPlaybackRest(
+  draft: WorkoutPlaybackDraft,
+  deltaSeconds: number,
+  nowMs: number = Date.now()
+): WorkoutPlaybackDraft {
+  const timer = draft.rest_timer;
+  if (timer.state === 'idle') {
+    return draft;
+  }
+  const remaining = Math.max(
+    0,
+    getWorkoutPlaybackRestRemainingSeconds(timer, nowMs) + deltaSeconds
+  );
+  if (remaining === 0 && timer.state === 'paused') {
+    // Nothing left to resume: end the rest rather than sit paused at 0:00.
+    return setWorkoutPlaybackRestTimer(draft, {
+      ...timer,
+      state: 'idle',
+      remaining_seconds: timer.duration_seconds,
+      target_end_timestamp_ms: null,
+      target_exercise_index: undefined,
+      target_set_index: undefined,
+    });
+  }
+  return setWorkoutPlaybackRestTimer(draft, {
+    ...timer,
+    remaining_seconds: remaining,
+    target_end_timestamp_ms:
+      timer.state === 'running' ? nowMs + remaining * 1000 : null,
+  });
 }

@@ -30,6 +30,10 @@ import {
   removeExerciseFromWorkoutDraft,
   moveExerciseInWorkoutDraft,
   insertExerciseIntoWorkoutDraft,
+  restoreRemovedWorkoutSet,
+  adjustWorkoutPlaybackRest,
+  formatWorkoutVolume,
+  setWorkoutPlaybackRestTimer,
 } from '@/utils/workoutPlayback';
 
 const createPresetFixture = (): WorkoutPreset =>
@@ -1057,5 +1061,82 @@ describe('editing the exercise list mid-workout', () => {
     } as Exercise);
     expect(notYet.active_exercise_index).toBe(0);
     expect(notYet.exercises[2]?.started_at).toBeNull();
+  });
+});
+
+describe('workout player undo, rest nudges and volume', () => {
+  it('puts a removed set back where it was', () => {
+    const draft = createWorkoutPlaybackDraftFromPreset(
+      createPresetFixture(),
+      '2026-04-27'
+    );
+    const pointer = { exerciseIndex: 0, setIndex: 0 };
+    const removed = draft.exercises[0]?.sets[0];
+    if (!removed) throw new Error('fixture has no set');
+    const after = removeWorkoutSetFromExercise(draft, pointer);
+    expect(after.exercises[0]?.sets).toHaveLength(1);
+
+    const restored = restoreRemovedWorkoutSet(
+      after,
+      pointer,
+      'exercise-1',
+      removed
+    );
+    expect(restored.exercises[0]?.sets).toHaveLength(2);
+    expect(restored.exercises[0]?.sets.map((s) => s.set_number)).toEqual([
+      1, 2,
+    ]);
+    // The active set moves back down with the restored set.
+    const onSecond = setWorkoutPlaybackPointer(draft, {
+      exerciseIndex: 0,
+      setIndex: 1,
+    });
+    const removedFirst = removeWorkoutSetFromExercise(onSecond, pointer);
+    expect(removedFirst.active_set_index).toBe(0);
+    expect(
+      restoreRemovedWorkoutSet(removedFirst, pointer, 'exercise-1', removed)
+        .active_set_index
+    ).toBe(1);
+    // A different exercise at that index is left alone.
+    expect(
+      restoreRemovedWorkoutSet(after, pointer, 'exercise-2', removed)
+    ).toBe(after);
+  });
+
+  it('adds or takes seconds off a rest, never below zero', () => {
+    const base = createWorkoutPlaybackDraftFromPreset(
+      createPresetFixture(),
+      '2026-04-27'
+    );
+    const now = 1_000_000;
+    const running = setWorkoutPlaybackRestTimer(base, {
+      ...base.rest_timer,
+      state: 'running',
+      target_end_timestamp_ms: now + 30_000,
+    });
+    const plus = adjustWorkoutPlaybackRest(running, 15, now);
+    expect(plus.rest_timer.target_end_timestamp_ms).toBe(now + 45_000);
+    const minus = adjustWorkoutPlaybackRest(running, -45, now);
+    expect(minus.rest_timer.target_end_timestamp_ms).toBe(now);
+
+    const paused = setWorkoutPlaybackRestTimer(base, {
+      ...base.rest_timer,
+      state: 'paused',
+      remaining_seconds: 20,
+    });
+    expect(adjustWorkoutPlaybackRest(paused, 15, now).rest_timer).toMatchObject(
+      { remaining_seconds: 35, target_end_timestamp_ms: null }
+    );
+    expect(adjustWorkoutPlaybackRest(base, 15, now)).toBe(base);
+    // A paused rest taken down to nothing ends.
+    expect(adjustWorkoutPlaybackRest(paused, -30, now).rest_timer.state).toBe(
+      'idle'
+    );
+  });
+
+  it('shows volume in the lifter unit', () => {
+    expect(formatWorkoutVolume(100, 'kg')).toBe('100 kg');
+    expect(formatWorkoutVolume(100, 'lbs')).toBe('220.5 lbs');
+    expect(formatWorkoutVolume(100, 'st_lbs')).toBe('220.5 lbs');
   });
 });

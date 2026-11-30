@@ -57,6 +57,8 @@ import {
   removeExerciseFromWorkoutDraft,
   moveExerciseInWorkoutDraft,
   insertExerciseIntoWorkoutDraft,
+  restoreRemovedWorkoutSet,
+  adjustWorkoutPlaybackRest,
   saveWorkoutPlaybackDraftToStorage,
   setWorkoutPlaybackPointer,
   setWorkoutPlaybackRestTimer,
@@ -969,11 +971,42 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
 
   const handleRemoveSet = useCallback(
     (pointer: WorkoutSetPointer) => {
+      const exercise = draftRef.current?.exercises[pointer.exerciseIndex];
+      const removedSet = exercise?.sets[pointer.setIndex];
+      if (!exercise || !removedSet || exercise.sets.length <= 1) return;
       updateDraft((currentDraft) =>
         removeWorkoutSetFromExercise(currentDraft, pointer)
       );
+      let undone = false;
+      const shown = toast({
+        description: t(
+          'exercise.workoutPlaybackPage.setRemoved',
+          'Set removed'
+        ),
+        action: (
+          <ToastAction
+            altText={t('common.undo', 'Undo')}
+            onClick={() => {
+              // One undo per removal, however often it is clicked.
+              if (undone) return;
+              undone = true;
+              shown.dismiss();
+              updateDraft((currentDraft) =>
+                restoreRemovedWorkoutSet(
+                  currentDraft,
+                  pointer,
+                  exercise.exercise_id,
+                  removedSet
+                )
+              );
+            }}
+          >
+            {t('common.undo', 'Undo')}
+          </ToastAction>
+        ),
+      });
     },
-    [updateDraft]
+    [updateDraft, t]
   );
 
   const handleAddRound = useCallback(() => {
@@ -1086,6 +1119,15 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
     });
   }, [updateDraft]);
 
+  const handleAdjustRest = useCallback(
+    (deltaSeconds: number) => {
+      updateDraft((currentDraft) =>
+        adjustWorkoutPlaybackRest(currentDraft, deltaSeconds)
+      );
+    },
+    [updateDraft]
+  );
+
   const handleSkipRest = useCallback(() => {
     updateDraft((currentDraft) =>
       setWorkoutPlaybackRestTimer(currentDraft, {
@@ -1147,8 +1189,13 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
   );
 
   const handleCloseKeepDraft = useCallback(() => {
+    // The draft is written 500 ms after the last edit; write it now so an
+    // edit made just before leaving isn't lost when that timer is cleared.
+    if (draftRef.current) {
+      saveWorkoutPlaybackDraftToStorage(ownerId, draftRef.current);
+    }
     navigate(returnPath);
-  }, [navigate, returnPath]);
+  }, [navigate, returnPath, ownerId]);
 
   const handleDiscard = useCallback(() => {
     setIsDiscardDialogOpen(true);
@@ -1312,6 +1359,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
         onFinishWorkout={handleFinishWorkout}
         onPauseResumeRest={handlePauseResumeRest}
         onSkipRest={handleSkipRest}
+        onAdjustRest={handleAdjustRest}
         onSessionNotesChange={handleSessionNotesChange}
         onLocationChange={handleLocationChange}
         onStartTimeChange={handleStartTimeChange}

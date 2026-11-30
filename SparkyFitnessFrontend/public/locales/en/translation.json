@@ -1764,7 +1764,10 @@
       "exerciseRemoved": "{{name}} removed",
       "moveExerciseUp": "Move {{name}} up",
       "moveExerciseDown": "Move {{name}} down",
-      "removeExerciseNamed": "Remove {{name}} from this workout"
+      "removeExerciseNamed": "Remove {{name}} from this workout",
+      "setRemoved": "Set removed",
+      "restMinus15": "Take 15 seconds off the rest",
+      "restPlus15": "Add 15 seconds to the rest"
     },
     "workoutFinishSummary": {
       "title": "Workout complete",
@@ -2031,7 +2034,10 @@
     "resumeEmptySession": "Nothing to resume in this session.",
     "sessionUpdatedElsewhere": "This workout was updated on another device or tab. Reload the diary and try again.",
     "logFirstExercise": "Log an exercise",
-    "totalDuration": "Duration"
+    "totalDuration": "Duration",
+    "unfinishedWorkout": "Unfinished workout: {{name}}",
+    "resumeWorkout": "Resume",
+    "confirmDiscardWorkout": "Discard workout?"
   },
   "foodSearchDialog": {
     "title": "Search and Add Food",
