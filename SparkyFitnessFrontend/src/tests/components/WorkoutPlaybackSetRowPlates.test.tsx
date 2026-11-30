@@ -65,18 +65,22 @@ describe('WorkoutPlaybackSetRow plate calculator action', () => {
   });
 });
 
-describe('WorkoutPlaybackSetRow RPE', () => {
-  it('records RPE, clamped to 1 to 10, with the set note open', () => {
+describe('WorkoutPlaybackSetRow RPE and RIR', () => {
+  it('records RPE when the field is left, clamped to 1 to 10', () => {
     const onSetFieldChange = jest.fn();
     renderRow({ isNotesVisible: true, onSetFieldChange });
     const input = screen.getByLabelText('RPE');
+    fireEvent.change(input, { target: { value: '8.' } });
+    expect(onSetFieldChange).not.toHaveBeenCalled();
     fireEvent.change(input, { target: { value: '8.5' } });
+    fireEvent.blur(input);
     expect(onSetFieldChange).toHaveBeenLastCalledWith(
       { exerciseIndex: 0, setIndex: 2 },
       'rpe',
       8.5
     );
     fireEvent.change(input, { target: { value: '14' } });
+    fireEvent.blur(input);
     expect(onSetFieldChange).toHaveBeenLastCalledWith(
       { exerciseIndex: 0, setIndex: 2 },
       'rpe',
@@ -84,10 +88,12 @@ describe('WorkoutPlaybackSetRow RPE', () => {
     );
   });
 
-  it('records RIR from 0 (failure) to 10', () => {
+  it('records RIR from 0 (failure)', () => {
     const onSetFieldChange = jest.fn();
     renderRow({ isNotesVisible: true, onSetFieldChange });
-    fireEvent.change(screen.getByLabelText('RIR'), { target: { value: '0' } });
+    const input = screen.getByLabelText('RIR');
+    fireEvent.change(input, { target: { value: '0' } });
+    fireEvent.blur(input);
     expect(onSetFieldChange).toHaveBeenLastCalledWith(
       { exerciseIndex: 0, setIndex: 2 },
       'rir',
@@ -95,8 +101,9 @@ describe('WorkoutPlaybackSetRow RPE', () => {
     );
   });
 
-  it('hides RPE while the set note is closed', () => {
-    renderRow();
+  it('marks the closed note button when effort was recorded', () => {
+    renderRow({ rpe: 8 });
     expect(screen.queryByLabelText('RPE')).toBeNull();
+    expect(screen.getByTestId('set-details-dot')).toBeTruthy();
   });
 });

@@ -400,7 +400,16 @@ const WorkoutPlaybackSetRow = ({
                 onToggleNotesVisibility(notesKey);
               }}
             >
-              <MessageSquare className="h-4 w-4" />
+              <span className="relative">
+                <MessageSquare className="h-4 w-4" />
+                {!isNotesVisible &&
+                  (rpe != null || rir != null || Boolean(notes)) && (
+                    <span
+                      className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-primary"
+                      data-testid="set-details-dot"
+                    />
+                  )}
+              </span>
             </Button>
             <Button
               type="button"
@@ -423,69 +432,101 @@ const WorkoutPlaybackSetRow = ({
           </div>
 
           {isNotesVisible && (
-            <div className="flex items-center gap-4">
-              {(
-                [
-                  ['rpe', t('workout.rpe', 'RPE'), rpe, 1, 10],
-                  ['rir', t('workout.rir', 'RIR'), rir, RIR_MIN, RIR_MAX],
-                ] as const
-              ).map(([field, label, value, min, max]) => (
-                <div key={field} className="flex items-center gap-2">
-                  <label
-                    className="text-xs text-muted-foreground"
-                    htmlFor={`${field}-${exerciseKey}-${setIndex}`}
-                  >
-                    {label}
-                  </label>
-                  <Input
-                    id={`${field}-${exerciseKey}-${setIndex}`}
-                    type="number"
-                    inputMode="decimal"
-                    min={min}
-                    max={max}
-                    step={0.5}
-                    className="h-8 w-20"
-                    value={value ?? ''}
-                    onClick={(event) => event.stopPropagation()}
-                    onChange={(event) => {
-                      const raw = event.target.value;
-                      const parsed = Number(raw);
-                      onSetFieldChange(
-                        pointer,
-                        field,
-                        raw === '' || !Number.isFinite(parsed)
-                          ? null
-                          : Math.min(max, Math.max(min, parsed))
-                      );
-                    }}
-                  />
-                </div>
-              ))}
+            // Spans the whole row: the set grid's narrow first column would
+            // otherwise squeeze these under the note box.
+            <div className="col-span-full space-y-2">
+              <div className="flex items-center gap-4">
+                <EffortInput
+                  id={`rpe-${exerciseKey}-${setIndex}`}
+                  label={t('workout.rpe', 'RPE')}
+                  value={rpe ?? null}
+                  min={1}
+                  max={10}
+                  onCommit={(value) => onSetFieldChange(pointer, 'rpe', value)}
+                />
+                <EffortInput
+                  id={`rir-${exerciseKey}-${setIndex}`}
+                  label={t('workout.rir', 'RIR')}
+                  value={rir ?? null}
+                  min={RIR_MIN}
+                  max={RIR_MAX}
+                  onCommit={(value) => onSetFieldChange(pointer, 'rir', value)}
+                />
+              </div>
+              <Textarea
+                aria-label={t(
+                  'diary.workoutPlaybackSetRow.setNotes',
+                  'Set notes {{setNumber}}',
+                  { setNumber }
+                )}
+                value={notes ?? ''}
+                onClick={(event) => event.stopPropagation()}
+                onChange={(event) =>
+                  onSetFieldChange(pointer, 'notes', event.target.value)
+                }
+                placeholder={t(
+                  'workout.notesPlaceholder',
+                  'Add a note for this set...'
+                )}
+                className="min-h-16 resize-none text-sm focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
+              />
             </div>
-          )}
-          {isNotesVisible && (
-            <Textarea
-              aria-label={t(
-                'diary.workoutPlaybackSetRow.setNotes',
-                'Set notes {{setNumber}}',
-                { setNumber }
-              )}
-              value={notes ?? ''}
-              onClick={(event) => event.stopPropagation()}
-              onChange={(event) =>
-                onSetFieldChange(pointer, 'notes', event.target.value)
-              }
-              placeholder={t(
-                'workout.notesPlaceholder',
-                'Add a note for this set...'
-              )}
-              className="min-h-16 resize-none text-sm focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
-            />
           )}
         </div>
       </div>
     </div>
   );
 };
+
+/**
+ * A number field for RPE or RIR that lets a value be typed in full ("8.",
+ * "8.5") and clamps it to its range when the field is left.
+ */
+function EffortInput({
+  id,
+  label,
+  value,
+  min,
+  max,
+  onCommit,
+}: {
+  id: string;
+  label: string;
+  value: number | null;
+  min: number;
+  max: number;
+  onCommit: (value: number | null) => void;
+}) {
+  const [text, setText] = useState(value == null ? '' : String(value));
+  const [lastValue, setLastValue] = useState(value);
+  if (value !== lastValue) {
+    setLastValue(value);
+    setText(value == null ? '' : String(value));
+  }
+  const commit = (raw: string) => {
+    const trimmed = raw.trim();
+    const parsed = Number(trimmed.replace(',', '.'));
+    if (trimmed === '') return onCommit(null);
+    if (!Number.isFinite(parsed)) return;
+    onCommit(Math.min(max, Math.max(min, parsed)));
+  };
+  return (
+    <div className="flex items-center gap-2">
+      <label className="text-xs text-muted-foreground" htmlFor={id}>
+        {label}
+      </label>
+      <Input
+        id={id}
+        inputMode="decimal"
+        className="h-8 w-16"
+        value={text}
+        placeholder={`${min}–${max}`}
+        onClick={(event) => event.stopPropagation()}
+        onChange={(event) => setText(event.target.value)}
+        onBlur={(event) => commit(event.target.value)}
+      />
+    </div>
+  );
+}
 
 export default memo(WorkoutPlaybackSetRow);
