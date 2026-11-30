@@ -312,6 +312,17 @@ describe('ExerciseSearchScreen', () => {
       expect(screen.queryByTestId('exercise-search-confirm')).toBeNull();
     });
 
+    it('keeps the selection when previewing while picking several', () => {
+      const screen = renderScreen(undefined, { confirm: 'add' });
+
+      fireEvent.press(screen.getByLabelText('View exercise details'));
+
+      expect(mockNavigation.navigate).toHaveBeenCalledWith('ExerciseDetail', {
+        item: expect.objectContaining({ id: localExercise.id }),
+        hideWorkoutActions: true,
+      });
+    });
+
     it('opens the pre-add preview from the info button without selecting', () => {
       const screen = renderScreen();
 
@@ -440,6 +451,26 @@ describe('ExerciseSearchScreen', () => {
       );
       expect(mockImportExercise).toHaveBeenCalledWith('wger', '123');
       expect(mockNavigation.goBack).toHaveBeenCalled();
+    });
+
+    it('picks an online exercise in multi-select and unpicks it without importing again', async () => {
+      mockImportExercise.mockResolvedValue({
+        ...localExercise,
+        id: 'imported-uuid',
+        name: 'Wger Squat',
+      });
+      const screen = renderScreen(undefined, { confirm: 'add' });
+      openOnlineTab(screen);
+
+      fireEvent.press(screen.getByText('Wger Squat'));
+      await waitFor(() =>
+        expect(screen.getByText('1 exercise selected')).toBeTruthy()
+      );
+      expect(mockNavigation.goBack).not.toHaveBeenCalled();
+
+      fireEvent.press(screen.getByText('Wger Squat'));
+      expect(screen.queryByTestId('exercise-search-confirm')).toBeNull();
+      expect(mockImportExercise).toHaveBeenCalledTimes(1);
     });
 
     it('opens the preview with the mapped exercise and forwards selectionReturnKey for an importable source', () => {

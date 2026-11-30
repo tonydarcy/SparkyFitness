@@ -306,7 +306,11 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
     });
   }, [t]);
 
+  // Offline the save never sets the mutations' pending state, so a second
+  // tap while the first is queuing would log the workout twice.
+  const savingRef = useRef(false);
   const handleFinish = useCallback(async () => {
+    if (savingRef.current) return;
     if (!submission.canSave) {
       Toast.show({
         type: 'error',
@@ -320,6 +324,7 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
 
     // One tap saves: the Save buttons already collapse repeated presses, and
     // a confirm here only slowed every save.
+    savingRef.current = true;
     try {
       if (isEditMode && session) {
         const payload: UpdatePresetSessionRequest = {
@@ -397,6 +402,9 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
         }),
       });
     }
+    // No `finally` (the React compiler bails on it); the catch above takes
+    // every failure, so this always runs.
+    savingRef.current = false;
   }, [
     submission,
     isEditMode,
