@@ -108,6 +108,11 @@ const WorkoutPresetSelector: React.FC<WorkoutPresetSelectorProps> = ({
     () => (searchTerm === '' ? filteredAllPresets.slice(3, 6) : []),
     [filteredAllPresets, searchTerm]
   );
+  // Everything after the first six, which the two sections above leave out.
+  const filteredOtherPresets = useMemo(
+    () => (searchTerm === '' ? filteredAllPresets.slice(6) : []),
+    [filteredAllPresets, searchTerm]
+  );
 
   const showLoader = searchTerm !== '' && (isSearchLoading || isSearchFetching);
 
@@ -191,6 +196,17 @@ const WorkoutPresetSelector: React.FC<WorkoutPresetSelectorProps> = ({
                 'No top presets.'
               )}
             />
+            {filteredOtherPresets.length > 0 && (
+              <PresetSection
+                title={t(
+                  'exercise.workoutPresetSelector.allPresetsTitle',
+                  'All Presets'
+                )}
+                presets={filteredOtherPresets}
+                onSelect={onPresetSelected}
+                emptyMessage=""
+              />
+            )}
           </>
         ) : showLoader && filteredSearchPresets.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-12 space-y-3">

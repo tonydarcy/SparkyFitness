@@ -1321,7 +1321,10 @@
       "healthActivityTypeCommon": "Common",
       "healthActivityTypeAll": "All activities",
       "healthActivityTypeSearch": "Search activities",
-      "healthActivityTypeNoMatches": "No matches"
+      "healthActivityTypeNoMatches": "No matches",
+      "diaryTitle": "Log Exercise",
+      "diaryDescription": "Pick an exercise or a workout preset to add to this day.",
+      "pickDescription": "Pick an exercise from your library, search online, or create a custom one."
     },
     "modality": {
       "weightReps": "Weight & Reps",
@@ -1355,7 +1358,8 @@
         "family": "Family",
         "public": "Public"
       },
-      "searching": "Searching..."
+      "searching": "Searching...",
+      "allPresetsTitle": "All Presets"
     },
     "dailyProgress": {
       "dailyCalorieGoal": "Daily Calorie Goal",
@@ -2020,7 +2024,9 @@
     "resumeWorkoutButton": "Resume Workout",
     "resumeWorkoutFailed": "Failed to resume this workout. Please try again.",
     "resumeEmptySession": "Nothing to resume in this session.",
-    "sessionUpdatedElsewhere": "This workout was updated on another device or tab. Reload the diary and try again."
+    "sessionUpdatedElsewhere": "This workout was updated on another device or tab. Reload the diary and try again.",
+    "logFirstExercise": "Log an exercise",
+    "totalDuration": "Duration"
   },
   "foodSearchDialog": {
     "title": "Search and Add Food",
