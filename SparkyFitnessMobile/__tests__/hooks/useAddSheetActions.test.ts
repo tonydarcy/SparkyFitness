@@ -5,8 +5,10 @@ import { navigationRef } from '../../src/components/ActiveWorkoutBar';
 import { queryClient } from '../../src/hooks/queryClient';
 import {
   cycleSettingsQueryKey,
+  serverConfigsQueryKey,
   serverConnectionQueryKey,
 } from '../../src/hooks/queryKeys';
+import { loadActiveDraft } from '../../src/services/workoutDraftService';
 import { useAddSheetActions } from '../../src/hooks/useAddSheetActions';
 import { initializeI18n } from '../../src/localization/i18n';
 import { useDiaryDateStore } from '../../src/stores/diaryDateStore';
@@ -304,5 +306,118 @@ describe('useAddSheetActions handleCopyFromYesterday', () => {
       expect.any(Array)
     );
     alertSpy.mockRestore();
+  });
+});
+
+describe('useAddSheetActions workout entry while offline', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    isReady.mockReturnValue(true);
+    queryClient.clear();
+    getRootState.mockReturnValue(
+      rootStateWithDiaryParams({ selectedDate: '2026-10-20' }) as ReturnType<
+        typeof navigationRef.getRootState
+      >
+    );
+  });
+
+  afterAll(() => {
+    queryClient.clear();
+  });
+
+  const render = () =>
+    renderHook(() => useAddSheetActions({ syncMutation: syncMutationStub }))
+      .result.current;
+
+  const setServerState = (state: 'connected' | 'unreachable' | 'none') => {
+    queryClient.setQueryData(serverConnectionQueryKey, state === 'connected');
+    queryClient.setQueryData(serverConfigsQueryKey, {
+      activeConfig:
+        state === 'none' ? null : { id: 's1', url: 'https://sparky.example' },
+    });
+  };
+
+  const navigatedTo = (name: string) =>
+    dispatch.mock.calls.some(
+      ([action]) =>
+        (action as { payload?: { name?: string } }).payload?.name === name
+    );
+
+  it.each(['connected', 'unreachable'] as const)(
+    'opens Start Workout when the server is %s',
+    (state) => {
+      setServerState(state);
+      const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+
+      render().handleStartWorkout();
+
+      expect(navigatedTo('PresetSearch')).toBe(true);
+      expect(alertSpy).not.toHaveBeenCalled();
+      alertSpy.mockRestore();
+    }
+  );
+
+  it.each(['connected', 'unreachable'] as const)(
+    'opens Log Workout when the server is %s',
+    async (state) => {
+      setServerState(state);
+      jest.mocked(loadActiveDraft).mockResolvedValue(null);
+
+      await render().handleLogWorkout();
+
+      expect(navigatedTo('WorkoutAdd')).toBe(true);
+    }
+  );
+
+  it('asks to set up a server when none is configured', async () => {
+    setServerState('none');
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+
+    render().handleStartWorkout();
+    await render().handleLogWorkout();
+    await render().handleAddActivity();
+
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(alertSpy).toHaveBeenCalledTimes(3);
+    expect(alertSpy.mock.calls[0][0]).toBe('No Server Connected');
+    alertSpy.mockRestore();
+  });
+
+  it('says the activity needs a connection, not Settings, while offline', async () => {
+    setServerState('unreachable');
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+
+    await render().handleAddActivity();
+
+    expect(navigatedTo('ActivityAdd')).toBe(false);
+    expect(alertSpy).toHaveBeenCalledWith('Offline', expect.any(String));
+    alertSpy.mockRestore();
+  });
+
+  it('does not resume an activity draft from Log Workout while offline', async () => {
+    setServerState('unreachable');
+    jest
+      .mocked(loadActiveDraft)
+      .mockResolvedValue({ type: 'activity' } as Awaited<
+        ReturnType<typeof loadActiveDraft>
+      >);
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+
+    await render().handleLogWorkout();
+    const buttons = alertSpy.mock.calls[0][2] ?? [];
+    buttons.find((b) => b.text === 'Resume Draft')?.onPress?.();
+
+    expect(navigatedTo('ActivityAdd')).toBe(false);
+    expect(alertSpy).toHaveBeenLastCalledWith('Offline', expect.any(String));
+    alertSpy.mockRestore();
+  });
+
+  it('opens Log Activity when connected', async () => {
+    setServerState('connected');
+    jest.mocked(loadActiveDraft).mockResolvedValue(null);
+
+    await render().handleAddActivity();
+
+    expect(navigatedTo('ActivityAdd')).toBe(true);
   });
 });

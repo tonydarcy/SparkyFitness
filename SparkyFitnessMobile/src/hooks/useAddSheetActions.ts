@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Alert } from 'react-native';
 import { CommonActions } from '@react-navigation/native';
 import { queryClient } from './queryClient';
+import { serverOnScreen } from './serverOnScreen';
 import { cycleSettingsQueryKey, serverConnectionQueryKey } from './queryKeys';
 import { useSyncHealthData } from './useSyncHealthData';
 import { promptForActiveWorkoutConflict } from './useStartLiveWorkout';
@@ -180,9 +181,33 @@ export function useAddSheetActions({
     navigateFromSheet('FoodScan', { date });
   }, [getActiveDiaryDate, navigateFromSheet]);
 
+  // `allowOffline`: a server is set up but not answering right now. Flows that
+  // save on the phone and upload later (workouts) go ahead; only having no
+  // server at all sends the person to Settings.
   const checkServerConnected = useCallback(
-    (message: string, defaultMessage: string): boolean => {
+    (
+      message: string,
+      defaultMessage: string,
+      options?: { allowOffline?: boolean }
+    ): boolean => {
       const isConnected = queryClient.getQueryData(serverConnectionQueryKey);
+      if (
+        !isConnected &&
+        options?.allowOffline &&
+        serverOnScreen(queryClient)?.url
+      ) {
+        return true;
+      }
+      if (!isConnected && serverOnScreen(queryClient)?.url) {
+        Alert.alert(
+          t('addSheetActions.offlineTitle', { defaultValue: 'Offline' }),
+          t('addSheetActions.offlineMessage', {
+            defaultValue:
+              "Your server can't be reached right now. Connect to the internet to do this.",
+          })
+        );
+        return false;
+      }
       if (!isConnected) {
         Alert.alert(
           t('addSheetActions.noServerTitle', {
@@ -214,7 +239,10 @@ export function useAddSheetActions({
       if (
         !checkServerConnected(
           'addSheetActions.configureForExercise',
-          'Configure your server connection in Settings to add an exercise.'
+          'Configure your server connection in Settings to add an exercise.',
+          // A logged workout is queued on the phone while offline; an activity
+          // has no offline save yet.
+          { allowOffline: screen === 'WorkoutAdd' }
         )
       ) {
         return;
@@ -251,7 +279,14 @@ export function useAddSheetActions({
               onPress: () => {
                 if (draft.type === 'workout') {
                   navigateFromSheet('WorkoutAdd');
-                } else {
+                } else if (
+                  // An activity has no offline save, so resuming one needs
+                  // the server even when this flow started from Log Workout.
+                  checkServerConnected(
+                    'addSheetActions.configureForExercise',
+                    'Configure your server connection in Settings to add an exercise.'
+                  )
+                ) {
                   navigateFromSheet('ActivityAdd');
                 }
               },
@@ -283,7 +318,8 @@ export function useAddSheetActions({
     if (
       !checkServerConnected(
         'addSheetActions.configureForWorkout',
-        'Configure your server connection in Settings to start a workout.'
+        'Configure your server connection in Settings to start a workout.',
+        { allowOffline: true }
       )
     ) {
       return;
