@@ -50,6 +50,8 @@ jest.mock('@gorhom/bottom-sheet', () => {
     ),
     BottomSheetView: ({ children }: any) =>
       React.createElement(View, null, children),
+    BottomSheetScrollView: ({ children }: any) =>
+      React.createElement(View, null, children),
     BottomSheetBackdrop: () => null,
   };
 });
@@ -197,7 +199,7 @@ describe('AddSheet', () => {
     const { getByText } = renderAddSheet({ onAddMood: jest.fn() });
 
     fireEvent.press(getByText('Exercise'));
-    expect(getByText('Workout')).toBeTruthy();
+    expect(getByText('Start Live Workout')).toBeTruthy();
     __resetAppPreferencesStoreForTests();
   });
 
@@ -417,14 +419,14 @@ describe('AddSheet', () => {
 
     act(() => ref.current?.present({ initialMenu: 'exercise' }));
 
-    expect(getByText('Workout')).toBeTruthy();
-    expect(getByText('Live sets & reps')).toBeTruthy();
-    expect(getByText('Activity')).toBeTruthy();
-    expect(getByText('Log Workout')).toBeTruthy();
-    expect(getByText('Past sets & reps')).toBeTruthy();
+    expect(getByText('Start Live Workout')).toBeTruthy();
+    expect(getByText('Track sets, reps & rest timer')).toBeTruthy();
+    expect(getByText('Log Cardio / Activity')).toBeTruthy();
+    expect(getByText('Log Past Workout')).toBeTruthy();
+    expect(getByText('Enter sets & reps manually')).toBeTruthy();
     expect(queryByText('Preset')).toBeNull();
 
-    fireEvent.press(getByText('Workout'));
+    fireEvent.press(getByText('Start Live Workout'));
     expect(props.onStartWorkout).toHaveBeenCalledTimes(1);
     expect(props.onLogWorkout).not.toHaveBeenCalled();
   });
@@ -438,8 +440,7 @@ describe('AddSheet', () => {
     const { ref, getByText } = renderAddSheet();
     await i18n.changeLanguage('pl');
     act(() => ref.current?.present({ initialMenu: 'exercise' }));
-    expect(getByText('Trening')).toBeTruthy();
-    expect(getByText('Serie i powtórzenia na żywo')).toBeTruthy();
+    expect(getByText('Ćwiczenie')).toBeTruthy();
     expect(getByText('Wstecz')).toBeTruthy();
     await i18n.changeLanguage('en');
   });
@@ -448,7 +449,7 @@ describe('AddSheet', () => {
     const { ref, props, getByText } = renderAddSheet();
 
     act(() => ref.current?.present({ initialMenu: 'exercise' }));
-    fireEvent.press(getByText('Log Workout'));
+    fireEvent.press(getByText('Log Past Workout'));
 
     expect(props.onLogWorkout).toHaveBeenCalledTimes(1);
     expect(props.onStartWorkout).not.toHaveBeenCalled();
@@ -497,11 +498,11 @@ describe('AddSheet', () => {
       act(() => ref.current?.present());
       fireOpened();
       fireEvent.press(getByText('Exercise'));
-      expect(getByText('Live sets & reps')).toBeTruthy();
+      expect(getByText('Track sets, reps & rest timer')).toBeTruthy();
 
       expect(pressBack()).toBe(true);
 
-      expect(queryByText('Live sets & reps')).toBeNull();
+      expect(queryByText('Track sets, reps & rest timer')).toBeNull();
       expect(getByText('Food')).toBeTruthy();
       expect(mockBottomSheetControls.dismiss).not.toHaveBeenCalled();
     });
@@ -514,7 +515,7 @@ describe('AddSheet', () => {
 
       expect(pressBack()).toBe(true);
 
-      expect(queryByText('Live sets & reps')).toBeNull();
+      expect(queryByText('Track sets, reps & rest timer')).toBeNull();
       expect(getByText('Food')).toBeTruthy();
       expect(mockBottomSheetControls.dismiss).not.toHaveBeenCalled();
     });
@@ -544,7 +545,7 @@ describe('AddSheet', () => {
       expect(listeners).toHaveLength(1);
 
       expect(pressBack()).toBe(true);
-      expect(queryByText('Live sets & reps')).toBeNull();
+      expect(queryByText('Track sets, reps & rest timer')).toBeNull();
       expect(getByText('Food')).toBeTruthy();
     });
 
@@ -566,13 +567,13 @@ describe('AddSheet', () => {
 
       act(() => ref.current?.present({ initialMenu: 'exercise' }));
       fireOpened();
-      fireEvent.press(getByText('Workout'));
+      fireEvent.press(getByText('Start Live Workout'));
       expect(props.onStartWorkout).toHaveBeenCalledTimes(1);
       expect(mockBottomSheetControls.dismiss).toHaveBeenCalledTimes(1);
 
       expect(pressBack()).toBe(true);
 
-      expect(getByText('Live sets & reps')).toBeTruthy();
+      expect(getByText('Track sets, reps & rest timer')).toBeTruthy();
       expect(mockBottomSheetControls.dismiss).toHaveBeenCalledTimes(1);
     });
   });

@@ -174,14 +174,17 @@ const nutritionixItem: ExternalExerciseItem = {
 
 let queryClient: QueryClient;
 
-const renderScreen = (replaceFor?: ExerciseReplaceContext) => {
+const renderScreen = (
+  replaceFor?: ExerciseReplaceContext,
+  multiSelect?: { confirm: 'add' | 'start' }
+) => {
   queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   const route = {
     key: 'ExerciseSearch-key',
     name: 'ExerciseSearch' as const,
-    params: { returnKey: 'workout-form-key', replaceFor },
+    params: { returnKey: 'workout-form-key', replaceFor, multiSelect },
   };
   return render(
     <QueryClientProvider client={queryClient}>
@@ -273,6 +276,40 @@ describe('ExerciseSearchScreen', () => {
         })
       );
       expect(mockNavigation.goBack).toHaveBeenCalled();
+    });
+
+    it('collects taps in multi-select and returns them together', () => {
+      const screen = renderScreen(undefined, { confirm: 'add' });
+
+      fireEvent.press(screen.getByText('Bench Press'));
+      expect(mockNavigation.dispatch).not.toHaveBeenCalled();
+      expect(screen.getByText('1 exercise selected')).toBeTruthy();
+
+      fireEvent.press(screen.getByTestId('exercise-search-confirm'));
+
+      expect(mockNavigation.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'SET_PARAMS',
+          payload: expect.objectContaining({
+            params: expect.objectContaining({
+              selectedExercises: [
+                expect.objectContaining({ id: localExercise.id }),
+              ],
+            }),
+          }),
+          source: 'workout-form-key',
+        })
+      );
+      expect(mockNavigation.goBack).toHaveBeenCalled();
+    });
+
+    it('unpicks an exercise tapped twice', () => {
+      const screen = renderScreen(undefined, { confirm: 'start' });
+
+      fireEvent.press(screen.getByText('Bench Press'));
+      fireEvent.press(screen.getByText('Bench Press'));
+
+      expect(screen.queryByTestId('exercise-search-confirm')).toBeNull();
     });
 
     it('opens the pre-add preview from the info button without selecting', () => {

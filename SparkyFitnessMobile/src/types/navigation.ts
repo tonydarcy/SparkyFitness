@@ -417,9 +417,19 @@ export type RootStackParamList = {
     returnKey: string;
     /** Set when replacing an exercise: opens on ranked alternatives. */
     replaceFor?: ExerciseReplaceContext;
+    /**
+     * Pick several exercises in one pass; they return together as
+     * `selectedExercises`. `confirm` names the button: add or start.
+     */
+    multiSelect?: { confirm: 'add' | 'start' };
   };
   PresetSearch:
-    { selectedExercise?: Exercise; selectionNonce?: number } | undefined;
+    | {
+        selectedExercise?: Exercise;
+        selectedExercises?: Exercise[];
+        selectionNonce?: number;
+      }
+    | undefined;
   WorkoutAdd:
     | {
         session?: PresetSessionResponse;
@@ -427,6 +437,7 @@ export type RootStackParamList = {
         date?: string;
         popCount?: number;
         selectedExercise?: Exercise;
+        selectedExercises?: Exercise[];
         selectionNonce?: number;
         skipDraftLoad?: boolean;
       }
@@ -449,6 +460,7 @@ export type RootStackParamList = {
   ActiveWorkout:
     | {
         selectedExercise?: Exercise;
+        selectedExercises?: Exercise[];
         selectionNonce?: number;
         // One-shot: set by the workout bar to open the finish flow on arrival.
         finishNonce?: number;

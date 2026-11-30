@@ -152,7 +152,10 @@ const PresetSearchScreen: React.FC<PresetSearchScreenProps> = ({
   );
 
   const handleStartEmpty = useCallback(() => {
-    navigation.navigate('ExerciseSearch', { returnKey: route.key });
+    navigation.navigate('ExerciseSearch', {
+      returnKey: route.key,
+      multiSelect: { confirm: 'start' },
+    });
   }, [navigation, route.key]);
 
   // The picked first exercise returns here from ExerciseSearch; creating the
@@ -167,7 +170,25 @@ const PresetSearchScreen: React.FC<PresetSearchScreenProps> = ({
     [startLiveWorkout]
   );
 
-  useSelectedExercise(route.params, handleFirstExerciseSelected);
+  // Several picks start one workout with all of them, in the order picked.
+  const handleExercisesSelected = useCallback(
+    (exercises: Exercise[]) => {
+      setStartingId(EMPTY_START_ID);
+      void startLiveWorkout({
+        exercises: exercises.map((exercise, index) => ({
+          ...buildSingleExerciseStartPayload(exercise)[0],
+          sort_order: index,
+        })),
+      });
+    },
+    [startLiveWorkout]
+  );
+
+  useSelectedExercise(
+    route.params,
+    handleFirstExerciseSelected,
+    handleExercisesSelected
+  );
 
   // Same sibling-pressables layout as the ExerciseSearch rows: the content
   // starts the preset (fast path); the thumbnail and trailing ⓘ open the

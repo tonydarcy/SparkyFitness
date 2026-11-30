@@ -19,6 +19,7 @@ import {
 import { CommonActions } from '@react-navigation/native';
 import Toast from 'react-native-toast-message';
 import Button from '../components/ui/Button';
+import FooterActionBar from '../components/FooterActionBar';
 import StatusView from '../components/StatusView';
 import { useCSSVariable } from 'uniwind';
 import { useQueryClient } from '@tanstack/react-query';
@@ -78,7 +79,13 @@ const ExerciseSearchScreen: React.FC<ExerciseSearchScreenProps> = ({
   navigation,
   route,
 }) => {
-  const { returnKey, replaceFor } = route.params;
+  const { returnKey, replaceFor, multiSelect } = route.params;
+  // Multi-select: taps collect exercises and one button returns them all.
+  const [picked, setPicked] = useState<Exercise[]>([]);
+  const pickedIds = useMemo(
+    () => new Set(picked.map((exercise) => String(exercise.id))),
+    [picked]
+  );
   const { t } = useTranslation();
 
   const queryClient = useQueryClient();
@@ -176,6 +183,14 @@ const ExerciseSearchScreen: React.FC<ExerciseSearchScreenProps> = ({
 
   const handleSelectExercise = useCallback(
     (exercise: Exercise) => {
+      if (multiSelect && !replaceFor) {
+        setPicked((current) =>
+          current.some((e) => String(e.id) === String(exercise.id))
+            ? current.filter((e) => String(e.id) !== String(exercise.id))
+            : [...current, exercise]
+        );
+        return;
+      }
       navigation.dispatch({
         ...CommonActions.setParams({
           selectedExercise: exercise,
@@ -185,8 +200,20 @@ const ExerciseSearchScreen: React.FC<ExerciseSearchScreenProps> = ({
       });
       navigation.goBack();
     },
-    [returnKey, navigation]
+    [returnKey, navigation, multiSelect, replaceFor]
   );
+
+  const handleConfirmPicked = useCallback(() => {
+    if (picked.length === 0) return;
+    navigation.dispatch({
+      ...CommonActions.setParams({
+        selectedExercises: picked,
+        selectionNonce: Date.now(),
+      }),
+      source: returnKey,
+    });
+    navigation.goBack();
+  }, [picked, returnKey, navigation]);
 
   const importInFlightRef = useRef(false);
   const handleImportExercise = useCallback(
@@ -341,6 +368,16 @@ const ExerciseSearchScreen: React.FC<ExerciseSearchScreenProps> = ({
                 </Text>
               )}
             </View>
+            {pickedIds.has(String(item.id)) ? (
+              <Icon
+                name="checkmark-circle-filled"
+                size={22}
+                color={accentColor}
+                accessibilityLabel={t('exerciseSearch.multi.selected', {
+                  defaultValue: 'Selected',
+                })}
+              />
+            ) : null}
           </TouchableOpacity>
           <TouchableOpacity
             className="px-4 py-3"
@@ -360,6 +397,7 @@ const ExerciseSearchScreen: React.FC<ExerciseSearchScreenProps> = ({
     [
       handleSelectExercise,
       handlePreviewExercise,
+      pickedIds,
       isNavigationLocked,
       importingExerciseId,
       accentColor,
@@ -995,6 +1033,40 @@ const ExerciseSearchScreen: React.FC<ExerciseSearchScreenProps> = ({
 
       {/* Tab content */}
       {renderTabContent()}
+
+      {multiSelect && picked.length > 0 ? (
+        <FooterActionBar>
+          <View className="flex-row items-center pt-3" style={{ gap: 12 }}>
+            <Text className="flex-1 text-sm text-text-secondary">
+              {t('exerciseSearch.multi.count', {
+                defaultValue: '{{count}} exercises selected',
+                defaultValue_one: '{{count}} exercise selected',
+                defaultValue_other: '{{count}} exercises selected',
+                count: picked.length,
+              })}
+            </Text>
+            <Button variant="ghost" onPress={() => setPicked([])}>
+              {t('exerciseSearch.multi.clear', { defaultValue: 'Clear' })}
+            </Button>
+            <Button
+              testID="exercise-search-confirm"
+              onPress={handleConfirmPicked}
+            >
+              {multiSelect.confirm === 'start'
+                ? t('exerciseSearch.multi.start', {
+                    defaultValue: 'Start Workout ({{selected}})',
+                    selected: picked.length,
+                  })
+                : t('exerciseSearch.multi.add', {
+                    defaultValue: 'Add {{count}} Exercises',
+                    defaultValue_one: 'Add {{count}} Exercise',
+                    defaultValue_other: 'Add {{count}} Exercises',
+                    count: picked.length,
+                  })}
+            </Button>
+          </View>
+        </FooterActionBar>
+      ) : null}
     </View>
   );
 };

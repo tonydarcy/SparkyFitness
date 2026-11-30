@@ -298,9 +298,22 @@ const ExerciseSummary: React.FC<ExerciseSummaryProps> = ({
       <View className="bg-surface rounded-xl p-4 mb-2 shadow-sm overflow-hidden">
         <View className="flex-row items-center gap-2 mb-2">
           <Icon name="exercise" size={18} color={accentPrimary} />
-          <Text className="text-base font-bold text-text-secondary">
+          <Text className="flex-1 text-base font-bold text-text-secondary">
             {t('exerciseSummary.title', { defaultValue: 'Exercise' })}
           </Text>
+          {onAddExercise ? (
+            <Pressable
+              onPress={onAddExercise}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={t('exerciseSummary.addExercise', {
+                defaultValue: 'Add exercise',
+              })}
+              testID="exercise-summary-add"
+            >
+              <Icon name="add" size={22} color={accentPrimary} />
+            </Pressable>
+          ) : null}
         </View>
         {exerciseEntries.map((session, index) => (
           <SwipeableExerciseRow

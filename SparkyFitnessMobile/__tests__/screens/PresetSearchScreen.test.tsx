@@ -321,6 +321,7 @@ describe('PresetSearchScreen', () => {
 
     expect(navigation.navigate).toHaveBeenCalledWith('ExerciseSearch', {
       returnKey: 'PresetSearch-key',
+      multiSelect: { confirm: 'start' },
     });
     expect(startLiveWorkout).not.toHaveBeenCalled();
   });
@@ -341,6 +342,32 @@ describe('PresetSearchScreen', () => {
     expect(startLiveWorkout).toHaveBeenCalledTimes(1);
     expect(startLiveWorkout).toHaveBeenCalledWith({
       exercises: buildSingleExerciseStartPayload(exercise),
+    });
+  });
+
+  it('starts one workout with every exercise picked, in order', () => {
+    const squat = buildExercise();
+    const bench = buildExercise({ id: 'ex-10', name: 'Bench' });
+    const screen = renderScreen();
+
+    screen.rerender(
+      <SafeAreaProvider initialMetrics={{ insets, frame }}>
+        <PresetSearchScreen
+          navigation={navigation}
+          route={makeRoute({
+            selectedExercises: [squat, bench],
+            selectionNonce: 2,
+          })}
+        />
+      </SafeAreaProvider>
+    );
+
+    expect(startLiveWorkout).toHaveBeenCalledTimes(1);
+    expect(startLiveWorkout).toHaveBeenCalledWith({
+      exercises: [
+        { ...buildSingleExerciseStartPayload(squat)[0], sort_order: 0 },
+        { ...buildSingleExerciseStartPayload(bench)[0], sort_order: 1 },
+      ],
     });
   });
 

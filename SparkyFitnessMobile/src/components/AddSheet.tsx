@@ -12,7 +12,7 @@ import {
   LayoutAnimation,
   StyleSheet,
 } from 'react-native';
-import { BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet';
+import { BottomSheetModal, BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 import { useTranslation } from 'react-i18next';
@@ -663,9 +663,11 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
         onChange={handleChange}
         onDismiss={handleDismiss}
       >
-        <BottomSheetView
-          className="pb-safe-or-5 px-2.5"
-          style={{
+        {/* Scrolls when large text or a short screen makes the menu taller
+            than the room under the top inset. */}
+        <BottomSheetScrollView
+          contentContainerClassName="pb-safe-or-5 px-2.5"
+          contentContainerStyle={{
             paddingLeft: sheetInsets.left,
             paddingRight: sheetInsets.right,
           }}
@@ -699,38 +701,24 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
                 style={{ backgroundColor: raisedBg }}
               >
                 {[
+                  // Live options first, then the ones that log after the
+                  // fact; every label starts with what it does.
                   renderExerciseOption(
-                    t('addSheet.workout', { defaultValue: 'Workout' }),
-                    t('addSheet.liveSets', {
-                      defaultValue: 'Live sets & reps',
+                    t('addSheet.startLiveWorkout', {
+                      defaultValue: 'Start Live Workout',
+                    }),
+                    t('addSheet.startLiveWorkoutHint', {
+                      defaultValue: 'Track sets, reps & rest timer',
                     }),
                     'exercise-weights',
                     'accent',
                     onStartWorkout
                   ),
-                  renderExerciseOption(
-                    t('addSheet.activity', { defaultValue: 'Activity' }),
-                    t('addSheet.durationDistance', {
-                      defaultValue: 'Duration & distance',
-                    }),
-                    'exercise-running-filled',
-                    'green',
-                    onAddActivity
-                  ),
-                  renderExerciseOption(
-                    t('addSheet.logWorkout', { defaultValue: 'Log Workout' }),
-                    t('addSheet.pastSets', {
-                      defaultValue: 'Past sets & reps',
-                    }),
-                    'pencil',
-                    'violet',
-                    onLogWorkout
-                  ),
                   ...(onRecordActivity
                     ? [
                         renderExerciseOption(
-                          t('addSheet.recordActivity', {
-                            defaultValue: 'Record Activity',
+                          t('addSheet.recordGpsActivity', {
+                            defaultValue: 'Record GPS Activity',
                           }),
                           t('addSheet.recordActivityHint', {
                             defaultValue: 'Track a walk, run or ride with GPS',
@@ -741,6 +729,28 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
                         ),
                       ]
                     : []),
+                  renderExerciseOption(
+                    t('addSheet.logPastWorkout', {
+                      defaultValue: 'Log Past Workout',
+                    }),
+                    t('addSheet.logPastWorkoutHint', {
+                      defaultValue: 'Enter sets & reps manually',
+                    }),
+                    'pencil',
+                    'violet',
+                    onLogWorkout
+                  ),
+                  renderExerciseOption(
+                    t('addSheet.logCardioActivity', {
+                      defaultValue: 'Log Cardio / Activity',
+                    }),
+                    t('addSheet.logCardioActivityHint', {
+                      defaultValue: 'Enter duration, distance & calories',
+                    }),
+                    'exercise-running-filled',
+                    'green',
+                    onAddActivity
+                  ),
                 ].map((row, index) => (
                   <View key={index}>
                     {index > 0 ? (
@@ -807,7 +817,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
               {actionLines}
             </>
           )}
-        </BottomSheetView>
+        </BottomSheetScrollView>
       </BottomSheetModal>
     );
   }
