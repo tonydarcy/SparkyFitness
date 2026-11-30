@@ -1048,5 +1048,14 @@ describe('editing the exercise list mid-workout', () => {
     expect(added.exercises).toHaveLength(3);
     expect(added.exercises[2]?.exercise_id).toBe('exercise-3');
     expect(added.active_exercise_index).toBe(2);
+    expect(added.exercises[2]?.started_at).not.toBeNull();
+
+    const notYet = appendExerciseToWorkoutDraft(start(), {
+      id: 'exercise-4',
+      name: 'Dip',
+      category: 'strength',
+    } as Exercise);
+    expect(notYet.active_exercise_index).toBe(0);
+    expect(notYet.exercises[2]?.started_at).toBeNull();
   });
 });

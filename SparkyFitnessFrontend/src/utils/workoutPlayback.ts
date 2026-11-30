@@ -1607,6 +1607,19 @@ function withRemappedExercises(
           }
         : { ...rest, target_exercise_index: restTarget },
   };
+  if (
+    restTarget === null &&
+    next.rest_timer.state !== 'idle' &&
+    isWorkoutPlaybackComplete(next)
+  ) {
+    // The rest was before a set that is gone and nothing is left to do.
+    next.rest_timer = {
+      ...next.rest_timer,
+      state: 'idle',
+      remaining_seconds: next.rest_timer.duration_seconds,
+      target_end_timestamp_ms: null,
+    };
+  }
   const active = map(draft.active_exercise_index);
   if (active !== null) {
     next.active_exercise_index = active;
@@ -1629,19 +1642,21 @@ export function appendExerciseToWorkoutDraft(
   draft: WorkoutPlaybackDraft,
   exercise: Exercise
 ): WorkoutPlaybackDraft {
-  const added = createWorkoutPlaybackDraftFromExercise(
+  const template = createWorkoutPlaybackDraftFromExercise(
     exercise,
     draft.entry_date
   ).exercises[0];
-  if (!added) return draft;
+  if (!template) return draft;
+  // Not started yet: its time (and so its calories) starts when the player
+  // reaches it, not when it was added.
+  const added = { ...template, started_at: null, ended_at: null };
   const exercises = [...draft.exercises, added];
   const next = withRemappedExercises(draft, exercises, (index) => index);
   const current = getSetByPointer(next, getCurrentWorkoutSetPointer(next));
   if (current && !current.completed) return next;
-  return touchDraft({
-    ...next,
-    active_exercise_index: exercises.length - 1,
-    active_set_index: 0,
+  return setWorkoutPlaybackPointer(next, {
+    exerciseIndex: exercises.length - 1,
+    setIndex: 0,
   });
 }
 

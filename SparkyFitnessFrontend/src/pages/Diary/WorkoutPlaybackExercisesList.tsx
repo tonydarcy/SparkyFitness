@@ -204,10 +204,10 @@ const WorkoutPlaybackExercisesList = ({
                   </button>
                 )}
                 {onMoveExercise && exercises.length > 1 && (
-                  <>
+                  <div className="flex shrink-0 items-center">
                     <button
                       type="button"
-                      className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
+                      className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
                       disabled={exerciseIndex === 0}
                       aria-label={t(
                         'exercise.workoutPlaybackPage.moveExerciseUp',
@@ -216,11 +216,11 @@ const WorkoutPlaybackExercisesList = ({
                       )}
                       onClick={() => onMoveExercise(exerciseIndex, -1)}
                     >
-                      <ArrowUp className="h-4 w-4" />
+                      <ArrowUp className="h-3.5 w-3.5" />
                     </button>
                     <button
                       type="button"
-                      className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
+                      className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
                       disabled={exerciseIndex === exercises.length - 1}
                       aria-label={t(
                         'exercise.workoutPlaybackPage.moveExerciseDown',
@@ -229,14 +229,14 @@ const WorkoutPlaybackExercisesList = ({
                       )}
                       onClick={() => onMoveExercise(exerciseIndex, 1)}
                     >
-                      <ArrowDown className="h-4 w-4" />
+                      <ArrowDown className="h-3.5 w-3.5" />
                     </button>
-                  </>
+                  </div>
                 )}
                 {onRemoveExercise && exercises.length > 1 && (
                   <button
                     type="button"
-                    className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-destructive"
+                    className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-destructive"
                     aria-label={t(
                       'exercise.workoutPlaybackPage.removeExerciseNamed',
                       'Remove {{name}} from this workout',
@@ -244,7 +244,7 @@ const WorkoutPlaybackExercisesList = ({
                     )}
                     onClick={() => onRemoveExercise(exerciseIndex)}
                   >
-                    <X className="h-4 w-4" />
+                    <X className="h-3.5 w-3.5" />
                   </button>
                 )}
                 <button

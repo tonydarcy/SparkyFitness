@@ -902,12 +902,15 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
 
   const handleRemoveExercise = useCallback(
     (exerciseIndex: number) => {
-      const removed = draftRef.current?.exercises[exerciseIndex];
-      if (!removed) return;
+      const exercises = draftRef.current?.exercises ?? [];
+      const removed = exercises[exerciseIndex];
+      // The last exercise can't be removed, so there is nothing to undo.
+      if (!removed || exercises.length <= 1) return;
       updateDraft((currentDraft) =>
         removeExerciseFromWorkoutDraft(currentDraft, exerciseIndex)
       );
-      toast({
+      let undone = false;
+      const shown = toast({
         description: t(
           'exercise.workoutPlaybackPage.exerciseRemoved',
           '{{name}} removed',
@@ -916,15 +919,19 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
         action: (
           <ToastAction
             altText={t('common.undo', 'Undo')}
-            onClick={() =>
+            onClick={() => {
+              // One undo per removal, however often it is clicked.
+              if (undone) return;
+              undone = true;
+              shown.dismiss();
               updateDraft((currentDraft) =>
                 insertExerciseIntoWorkoutDraft(
                   currentDraft,
                   exerciseIndex,
                   removed
                 )
-              )
-            }
+              );
+            }}
           >
             {t('common.undo', 'Undo')}
           </ToastAction>
