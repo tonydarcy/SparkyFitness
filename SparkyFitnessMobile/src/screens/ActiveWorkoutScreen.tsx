@@ -996,6 +996,18 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     safeGoBack,
   });
 
+  // The workout bar's Finish arrives as a one-shot nonce so the finish flow
+  // (duration check, preset update offer, summary) runs once per tap.
+  const finishNonce = route.params?.finishNonce;
+  const handledFinishNonceRef = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (finishNonce == null || handledFinishNonceRef.current === finishNonce)
+      return;
+    if (session == null) return;
+    handledFinishNonceRef.current = finishNonce;
+    handleConfirmEnd();
+  }, [finishNonce, session, handleConfirmEnd]);
+
   // Everything handed to a memoized child below is kept stable here, so a
   // screen render that changes nothing for that child (a cell gaining focus,
   // a rest starting) does not re-render it.

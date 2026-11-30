@@ -52,6 +52,10 @@ import { deleteWorkout } from '../services/api/exerciseApi';
 import { invalidateExerciseCache } from '../hooks/invalidateExerciseCache';
 import { normalizeDate } from '../utils/dateUtils';
 import { addLog } from '../services/LogService';
+import {
+  workoutBarCloseKind,
+  workoutBarPrimaryAction,
+} from '../utils/activeWorkoutBarActions';
 
 /**
  * Shared navigation ref — must be passed to the app's `<NavigationContainer ref={...} />`.
@@ -700,6 +704,40 @@ const ActiveWorkoutBar: React.FC<ActiveWorkoutBarProps> = ({
     useActiveWorkoutStore.getState().clearWorkout();
   };
 
+  // Removes a workout that exists only because Start was tapped. A start made
+  // with no connection and never sent lives only on this phone.
+  const discardLiveStartWorkout = (id: string, entryDate: string | null) => {
+    const { pendingCreate, createAttempted } = useActiveWorkoutStore.getState();
+    const neverSent = pendingCreate != null && !createAttempted;
+    useActiveWorkoutStore.getState().clearWorkout({ discarded: true });
+    if (neverSent) return;
+    deleteWorkout(id)
+      .then(() => {
+        if (entryDate != null) invalidateExerciseCache(queryClient, entryDate);
+      })
+      .catch((error: unknown) => {
+        addLog(
+          `Failed to delete discarded live-start workout: ${error}`,
+          'ERROR'
+        );
+        if (entryDate != null) invalidateExerciseCache(queryClient, entryDate);
+        Alert.alert(
+          t('common.error', { defaultValue: 'Error' }),
+          t('activeWorkout.failedToDeleteWorkout', {
+            defaultValue:
+              'Failed to delete discarded workout session from diary.',
+          })
+        );
+      });
+  };
+
+  // Opens the workout and runs its normal finish (duration check, preset
+  // update offer, summary) instead of closing the bar silently.
+  const openFinishFlow = () => {
+    if (!navigationRef.isReady()) return;
+    navigationRef.navigate('ActiveWorkout', { finishNonce: Date.now() });
+  };
+
   const handleClear = () => {
     const state = useActiveWorkoutStore.getState();
     const createdByLiveStart = state.createdByLiveStart;
@@ -708,12 +746,63 @@ const ActiveWorkoutBar: React.FC<ActiveWorkoutBarProps> = ({
       ? normalizeDate(state.session.entry_date)
       : null;
     const completedSetCount = Object.keys(state.completedSetIds).length;
+    const closeKind = workoutBarCloseKind({
+      completedSetCount,
+      createdByLiveStart,
+      hasSessionId: sessionId != null,
+    });
 
-    if (createdByLiveStart && sessionId != null && completedSetCount === 0) {
+    if (closeKind === 'endWithSets') {
+      Alert.alert(
+        t('activeWorkout.bar.endWorkoutTitle', {
+          defaultValue: 'End workout?',
+        }),
+        t('activeWorkout.bar.setsLogged', {
+          defaultValue: 'You have {{count}} completed sets logged.',
+          defaultValue_one: 'You have {{count}} completed set logged.',
+          defaultValue_other: 'You have {{count}} completed sets logged.',
+          count: completedSetCount,
+        }),
+        [
+          {
+            text: t('activeWorkout.bar.keepGoing', {
+              defaultValue: 'Keep Going',
+            }),
+            style: 'cancel',
+          },
+          {
+            text: t('activeWorkout.bar.discardWorkout', {
+              defaultValue: 'Discard Workout',
+            }),
+            style: 'destructive',
+            onPress: () => {
+              if (createdByLiveStart && sessionId != null) {
+                discardLiveStartWorkout(sessionId, entryDate);
+              } else {
+                // Not started here: edits already saved stay on the server,
+                // as the workout screen's own Discard does.
+                useActiveWorkoutStore
+                  .getState()
+                  .clearWorkout({ discarded: true });
+              }
+            },
+          },
+          {
+            text: t('activeWorkout.bar.finishAndSave', {
+              defaultValue: 'Finish & Save',
+            }),
+            onPress: openFinishFlow,
+          },
+        ]
+      );
+      return;
+    }
+
+    if (closeKind === 'discardEmpty' && sessionId != null) {
       Alert.alert(
         t('workout.discardWorkoutTitle', { defaultValue: 'Discard workout?' }),
-        t('workout.discardWorkoutMessage', {
-          defaultValue: 'This deletes the workout from your diary.',
+        t('activeWorkout.bar.noSetsLogged', {
+          defaultValue: 'No sets have been logged yet.',
         }),
         [
           {
@@ -723,48 +812,21 @@ const ActiveWorkoutBar: React.FC<ActiveWorkoutBarProps> = ({
           {
             text: t('workout.discard', { defaultValue: 'Discard' }),
             style: 'destructive',
-            onPress: () => {
-              useActiveWorkoutStore
-                .getState()
-                .clearWorkout({ discarded: true });
-              deleteWorkout(sessionId)
-                .then(() => {
-                  if (entryDate != null)
-                    invalidateExerciseCache(queryClient, entryDate);
-                })
-                .catch((error: unknown) => {
-                  addLog(
-                    `Failed to delete discarded live-start workout: ${error}`,
-                    'ERROR'
-                  );
-                  if (entryDate != null)
-                    invalidateExerciseCache(queryClient, entryDate);
-                  Alert.alert(
-                    t('common.error', { defaultValue: 'Error' }),
-                    t('activeWorkout.failedToDeleteWorkout', {
-                      defaultValue:
-                        'Failed to delete discarded workout session from diary.',
-                    })
-                  );
-                });
-            },
+            onPress: () => discardLiveStartWorkout(sessionId, entryDate),
           },
         ]
       );
       return;
     }
 
-    if (isWorkoutComplete) {
-      void flushAndClear();
-      return;
-    }
+    // A workout opened from the diary with nothing logged yet: closing saves
+    // any unsent edits and leaves the workout in the diary.
     Alert.alert(
-      t('activeWorkout.bar.clearWorkoutTitle', {
-        defaultValue: 'Clear workout?',
+      t('activeWorkout.bar.closeWorkoutTitle', {
+        defaultValue: 'Close workout?',
       }),
-      t('activeWorkout.bar.endWithoutSaving', {
-        defaultValue:
-          'This will end the current workout without saving progress.',
+      t('activeWorkout.bar.closeKeepsDiary', {
+        defaultValue: 'The workout stays in your diary.',
       }),
       [
         {
@@ -772,8 +834,7 @@ const ActiveWorkoutBar: React.FC<ActiveWorkoutBarProps> = ({
           style: 'cancel',
         },
         {
-          text: t('activeWorkout.bar.clear', { defaultValue: 'Clear' }),
-          style: 'destructive',
+          text: t('activeWorkout.bar.close', { defaultValue: 'Close' }),
           onPress: () => {
             void flushAndClear();
           },
@@ -827,7 +888,7 @@ const ActiveWorkoutBar: React.FC<ActiveWorkoutBarProps> = ({
   // Left button:
   //  - resting → Pause (pauses the rest timer)
   //  - ready / paused → X (clear workout)
-  //  - complete → hidden (checkmark on the right handles dismiss)
+  //  - complete → X too (end menu: finish, discard or keep going)
   const workoutLeftButton =
     restState === 'resting' ? (
       <Pressable
@@ -841,7 +902,7 @@ const ActiveWorkoutBar: React.FC<ActiveWorkoutBarProps> = ({
       >
         <Icon name="pause" size={20} color={accentPrimary} weight="bold" />
       </Pressable>
-    ) : isWorkoutComplete ? null : (
+    ) : (
       <Pressable
         onPress={handleClear}
         hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
@@ -855,62 +916,62 @@ const ActiveWorkoutBar: React.FC<ActiveWorkoutBarProps> = ({
       </Pressable>
     );
 
-  // Right button:
-  //  - ready  → Play (complete the active set, advance + start rest)
-  //  - resting → Check (skip rest / mark next ready)
-  //  - paused → Play (resume the rest timer)
-  //  - complete → checkmark to finish and dismiss the bar
+  // Right button (the primary action):
+  //  - ready    → filled checkmark: complete the active set
+  //  - resting  → skip-forward: skip the rest
+  //  - paused   → play: resume the rest timer
+  //  - complete → filled flag: open the workout's finish flow
+  const hit = { top: 10, bottom: 10, left: 10, right: 10 };
+  const filledPill =
+    'h-8 w-8 items-center justify-center rounded-full bg-accent-primary';
+  const primaryAction = workoutBarPrimaryAction({
+    isWorkoutComplete,
+    restState,
+  });
   const workoutRightButton = (() => {
-    if (isWorkoutComplete) {
+    if (primaryAction === 'finish') {
       return (
         <Pressable
-          onPress={handleClear}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          onPress={openFinishFlow}
+          hitSlop={hit}
           accessibilityRole="button"
           accessibilityLabel={t('activeWorkout.bar.finishWorkout', {
             defaultValue: 'Finish workout',
           })}
-          className="p-2"
+          className={filledPill}
         >
-          <Icon
-            name="checkmark"
-            size={20}
-            color={accentPrimary}
-            weight="bold"
-          />
+          <Icon name="flag" size={16} color="#ffffff" weight="bold" />
         </Pressable>
       );
     }
-    if (restState === 'resting') {
+    if (primaryAction === 'skipRest') {
       return (
         <Pressable
           onPress={handleSkipRest}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          hitSlop={hit}
           accessibilityRole="button"
           accessibilityLabel={t('activeWorkout.bar.skipRest', {
             defaultValue: 'Skip rest',
           })}
-          // Filled accent pill so the "complete set" affordance pops against
-          // the muted pause icon on the left and the countdown digits.
           className="h-8 w-8 items-center justify-center rounded-full border-2 border-accent-primary"
         >
           <Icon
-            name="checkmark"
-            size={18}
+            name="skip-forward"
+            size={16}
             color={accentPrimary}
             weight="bold"
           />
         </Pressable>
       );
     }
-    if (restState === 'paused') {
+    if (primaryAction === 'resumeRest') {
       return (
         <Pressable
           onPress={handlePausePlay}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          hitSlop={hit}
           accessibilityRole="button"
-          accessibilityLabel={t('activeWorkout.bar.resume', {
-            defaultValue: 'Resume',
+          accessibilityLabel={t('activeWorkout.bar.resumeRest', {
+            defaultValue: 'Resume rest',
           })}
           className="p-2"
         >
@@ -921,14 +982,14 @@ const ActiveWorkoutBar: React.FC<ActiveWorkoutBarProps> = ({
     return (
       <Pressable
         onPress={handleDoneSet}
-        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+        hitSlop={hit}
         accessibilityRole="button"
-        accessibilityLabel={t('activeWorkout.bar.doneNext', {
-          defaultValue: 'Done, start next set',
+        accessibilityLabel={t('activeWorkout.bar.completeSet', {
+          defaultValue: 'Complete set',
         })}
-        className="p-2"
+        className={filledPill}
       >
-        <Icon name="play" size={20} color={accentPrimary} weight="bold" />
+        <Icon name="checkmark" size={18} color="#ffffff" weight="bold" />
       </Pressable>
     );
   })();

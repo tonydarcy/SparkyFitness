@@ -1254,6 +1254,31 @@ describe('ActiveWorkoutScreen finish flow with a failing flush', () => {
     jest.useRealTimers();
   });
 
+  it('opens the finish flow once when the workout bar sends a finish nonce', () => {
+    const finishRoute = { ...route, params: { finishNonce: 42 } };
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const screen = render(
+      <SafeAreaProvider initialMetrics={{ insets, frame }}>
+        <QueryClientProvider client={queryClient}>
+          <ActiveWorkoutScreen navigation={navigation} route={finishRoute} />
+        </QueryClientProvider>
+      </SafeAreaProvider>
+    );
+
+    expect(lastAlertTitle()).toBe('End workout?');
+    const calls = alertSpy.mock.calls.length;
+    screen.rerender(
+      <SafeAreaProvider initialMetrics={{ insets, frame }}>
+        <QueryClientProvider client={queryClient}>
+          <ActiveWorkoutScreen navigation={navigation} route={finishRoute} />
+        </QueryClientProvider>
+      </SafeAreaProvider>
+    );
+    expect(alertSpy.mock.calls.length).toBe(calls);
+  });
+
   async function endWorkoutIntoFailedSaveAlert(
     getByText: (text: string) => unknown
   ) {
