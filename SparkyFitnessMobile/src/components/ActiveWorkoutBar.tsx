@@ -49,6 +49,8 @@ import LiquidGlassSurface, {
 } from './LiquidGlassSurface';
 import { withAlpha } from '../utils/colors';
 import { deleteWorkout } from '../services/api/exerciseApi';
+import { queueWorkoutSessionDelete } from '../offline/workoutHandOver';
+import { serverMayBeDown } from '../utils/serverErrors';
 import { invalidateExerciseCache } from '../hooks/invalidateExerciseCache';
 import { normalizeDate } from '../utils/dateUtils';
 import { addLog } from '../services/LogService';
@@ -715,7 +717,12 @@ const ActiveWorkoutBar: React.FC<ActiveWorkoutBarProps> = ({
       .then(() => {
         if (entryDate != null) invalidateExerciseCache(queryClient, entryDate);
       })
-      .catch((error: unknown) => {
+      .catch(async (error: unknown) => {
+        // The server is away: queue the removal so the workout does not
+        // stay in the diary once it is back.
+        if (serverMayBeDown(error) && (await queueWorkoutSessionDelete(id))) {
+          return;
+        }
         addLog(
           `Failed to delete discarded live-start workout: ${error}`,
           'ERROR'
@@ -735,7 +742,10 @@ const ActiveWorkoutBar: React.FC<ActiveWorkoutBarProps> = ({
   // update offer, summary) instead of closing the bar silently.
   const openFinishFlow = () => {
     if (!navigationRef.isReady()) return;
-    navigationRef.navigate('ActiveWorkout', { finishNonce: Date.now() });
+    navigationRef.navigate('ActiveWorkout', {
+      finishNonce: Date.now(),
+      finishConfirmed: true,
+    });
   };
 
   const handleClear = () => {
@@ -765,6 +775,12 @@ const ActiveWorkoutBar: React.FC<ActiveWorkoutBarProps> = ({
         }),
         [
           {
+            text: t('activeWorkout.bar.finishAndSave', {
+              defaultValue: 'Finish & Save',
+            }),
+            onPress: openFinishFlow,
+          },
+          {
             text: t('activeWorkout.bar.keepGoing', {
               defaultValue: 'Keep Going',
             }),
@@ -786,12 +802,6 @@ const ActiveWorkoutBar: React.FC<ActiveWorkoutBarProps> = ({
                   .clearWorkout({ discarded: true });
               }
             },
-          },
-          {
-            text: t('activeWorkout.bar.finishAndSave', {
-              defaultValue: 'Finish & Save',
-            }),
-            onPress: openFinishFlow,
           },
         ]
       );

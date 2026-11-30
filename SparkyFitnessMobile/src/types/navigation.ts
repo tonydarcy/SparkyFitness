@@ -452,6 +452,8 @@ export type RootStackParamList = {
         selectionNonce?: number;
         // One-shot: set by the workout bar to open the finish flow on arrival.
         finishNonce?: number;
+        /** With finishNonce: the bar already asked, so skip "End workout?". */
+        finishConfirmed?: boolean;
       }
     | undefined;
   // Native modal over ActiveWorkout; reads and reorders the live session.

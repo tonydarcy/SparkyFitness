@@ -1279,6 +1279,27 @@ describe('ActiveWorkoutScreen finish flow with a failing flush', () => {
     expect(alertSpy.mock.calls.length).toBe(calls);
   });
 
+  it('skips the second "End workout?" when the bar already asked', () => {
+    const finishRoute = {
+      ...route,
+      params: { finishNonce: 43, finishConfirmed: true },
+    };
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <SafeAreaProvider initialMetrics={{ insets, frame }}>
+        <QueryClientProvider client={queryClient}>
+          <ActiveWorkoutScreen navigation={navigation} route={finishRoute} />
+        </QueryClientProvider>
+      </SafeAreaProvider>
+    );
+
+    expect(
+      alertSpy.mock.calls.some(([title]) => title === 'End workout?')
+    ).toBe(false);
+  });
+
   async function endWorkoutIntoFailedSaveAlert(
     getByText: (text: string) => unknown
   ) {
