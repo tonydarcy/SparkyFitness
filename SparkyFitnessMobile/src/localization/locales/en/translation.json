@@ -1621,6 +1621,7 @@
       "unit": "Unit",
       "strengthUnitPlaceholder": "mg",
       "doseUnitPlaceholder": "tablet",
+      "calculatedTotalDose": "Total per dose: {{amount}} {{unit}}",
       "details": "Details",
       "reason": "Reason",
       "reasonPlaceholder": "Blood pressure",
@@ -1635,7 +1636,20 @@
       "invalidNumber": "Invalid number",
       "invalidNumberMessage": "Please enter valid numeric values for strength and dose.",
       "updateFailed": "Failed to update medication: {{error}}",
-      "createFailed": "Failed to create medication: {{error}}"
+      "createFailed": "Failed to create medication: {{error}}",
+      "scheduleAndFrequency": "Schedule & Times",
+      "scheduleHint": "Configure how often and when this medication is taken throughout the day.",
+      "doseOverride": "Dose",
+      "addTimeSlot": "Add another time",
+      "removeTimeSlot": "Remove time slot {{index}}"
+    },
+    "frequency": {
+      "onceDaily": "Once daily",
+      "bid": "2x daily (BID)",
+      "tid": "3x daily (TID)",
+      "qid": "4x daily (QID)",
+      "prn": "As needed",
+      "custom": "Custom"
     },
     "detail": {
       "deleteTitle": "Delete Medication",
@@ -2983,6 +2997,12 @@
     "appOnly": "Only this app. The website has its own switch.",
     "someOff": "Some features are turned off",
     "manage": "Manage",
+    "off": {
+      "title": "{{name}} is turned off",
+      "description": "Your history is kept. Turn it back on to see it here again.",
+      "turnOn": "Turn on",
+      "openFeatures": "Open Features"
+    },
     "serverTooOld": "Update your SparkyFitness server to change this.",
     "groups": {
       "health": "Health",
@@ -3005,6 +3025,10 @@
     "labResults": {
       "title": "Lab results",
       "description": "Record blood tests and follow each marker over time."
+    },
+    "oralCare": {
+      "title": "Oral care",
+      "description": "Log brushing, flossing and the rest, with a daily goal and a streak. While it is off, brushing reminders stop and come back when you turn it on."
     },
     "aiCoaches": {
       "title": "Coaches",
@@ -4512,6 +4536,17 @@
     "pickers": {
       "selectServing": "Select Serving",
       "selectMeal": "Select Meal"
+    },
+    "quantity": {
+      "chips": {
+        "toolbar": "Quantity operators",
+        "plus": "Plus",
+        "minus": "Minus",
+        "multiply": "Multiply",
+        "divide": "Divide",
+        "parenOpen": "Open parenthesis",
+        "parenClose": "Close parenthesis"
+      }
     },
     "cooked": {
       "switch": "Weighed it cooked",

@@ -3,7 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { Alert, Pressable, View, Text, TouchableOpacity } from 'react-native';
 import Button from './ui/Button';
 import { useNavigation } from '@react-navigation/native';
-import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
+import ReanimatedSwipeable, {
+  type SwipeableMethods,
+} from 'react-native-gesture-handler/ReanimatedSwipeable';
 import Animated from 'react-native-reanimated';
 import { DeleteRowAction } from './SwipeableDeleteRow';
 import { useRowCollapse } from '../hooks/useRowCollapse';
@@ -50,7 +52,10 @@ const SwipeableFoodRow: React.FC<SwipeableFoodRowProps> = ({
   const { preferences } = usePreferences();
   const energyUnit = useEnergyUnit();
   const navigation = useNavigation();
-  const swipeableRef = useRef<any>(null);
+  const swipeableRef = useRef<SwipeableMethods>(null);
+  useEffect(() => {
+    if (selectionMode) swipeableRef.current?.close();
+  }, [selectionMode]);
   const invalidateCacheRef = useRef<() => void>(() => {});
   const { collapse, handleLayout, animatedStyle } = useRowCollapse(() =>
     invalidateCacheRef.current()
