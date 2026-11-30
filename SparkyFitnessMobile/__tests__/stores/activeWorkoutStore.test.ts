@@ -1909,6 +1909,70 @@ describe('activeWorkoutStore', () => {
     });
   });
 
+  describe('manual rest', () => {
+    beforeEach(() => {
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+    });
+
+    it('starts a rest from ready with the given length and schedules the ping', () => {
+      mockSchedule.mockResolvedValueOnce('notif-manual');
+      useActiveWorkoutStore.getState().startManualRest(90);
+      const { rest } = useActiveWorkoutStore.getState();
+      expect(rest.state).toBe('resting');
+      expect(rest.durationSec).toBe(90);
+      expect(rest.endsAt).toBe(FIXED_NOW + 90_000);
+      expect(mockSchedule).toHaveBeenLastCalledWith(
+        expect.any(String),
+        90,
+        expect.anything()
+      );
+    });
+
+    it('does nothing while a rest already exists', () => {
+      useActiveWorkoutStore.getState().startManualRest(90);
+      const before = useActiveWorkoutStore.getState().rest;
+      useActiveWorkoutStore.getState().startManualRest(30);
+      expect(useActiveWorkoutStore.getState().rest).toBe(before);
+    });
+
+    it('re-times a running rest and reschedules the ping', () => {
+      useActiveWorkoutStore.getState().startManualRest(90);
+      mockCancel.mockClear();
+      useActiveWorkoutStore.getState().setRestRemaining(30);
+      const { rest } = useActiveWorkoutStore.getState();
+      expect(rest.state).toBe('resting');
+      expect(rest.endsAt).toBe(FIXED_NOW + 30_000);
+      expect(mockSchedule).toHaveBeenLastCalledWith(
+        expect.any(String),
+        30,
+        expect.anything()
+      );
+    });
+
+    it('re-times a paused rest without starting it', () => {
+      useActiveWorkoutStore.getState().startManualRest(90);
+      useActiveWorkoutStore.getState().pauseRest();
+      useActiveWorkoutStore.getState().setRestRemaining(120);
+      const { rest } = useActiveWorkoutStore.getState();
+      expect(rest.state).toBe('paused');
+      expect(rest.pausedRemainingMs).toBe(120_000);
+    });
+  });
+
+  describe('setSessionNotes', () => {
+    it('stores trimmed-to-null notes and marks the session dirty', () => {
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+      useActiveWorkoutStore.getState().setSessionNotes('Felt strong');
+      let state = useActiveWorkoutStore.getState();
+      expect(state.session?.notes).toBe('Felt strong');
+      expect(state.hasUnsavedChanges).toBe(true);
+
+      useActiveWorkoutStore.getState().setSessionNotes('   ');
+      state = useActiveWorkoutStore.getState();
+      expect(state.session?.notes).toBeNull();
+    });
+  });
+
   describe('adjustRest', () => {
     beforeEach(async () => {
       useActiveWorkoutStore.getState().startWorkout(makeSession());

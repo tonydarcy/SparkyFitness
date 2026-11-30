@@ -43,6 +43,15 @@ interface ActiveWorkoutHeaderProps {
   onOpenSettings?: () => void;
   /** When provided (any set logged), adds a "Clear all logged sets" action. */
   onClearAllSets?: () => void;
+  /**
+   * When provided, adds a view switch at the top of the workout group: the
+   * label names the view it switches to.
+   */
+  viewMode?: 'list' | 'focus';
+  onToggleViewMode?: () => void;
+  /** When provided, adds a "Workout notes" action; `hasNotes` marks it. */
+  onEditNotes?: () => void;
+  hasNotes?: boolean;
   /** Side-bar poses: the screen draws back and menu itself, in the strip. */
   buttonsInStrip?: boolean;
   /** The header publishes its menu opener here for the strip's menu button. */
@@ -192,6 +201,10 @@ function ActiveWorkoutHeader({
   onReorder,
   onOpenSettings,
   onClearAllSets,
+  viewMode,
+  onToggleViewMode,
+  onEditNotes,
+  hasNotes = false,
   buttonsInStrip = false,
   openMenuRef,
   inStatusRow = false,
@@ -263,6 +276,21 @@ function ActiveWorkoutHeader({
       onPress: onReorder,
     });
   }
+  if (onToggleViewMode && viewMode) {
+    menuItems.push({
+      key: 'view-mode',
+      label:
+        viewMode === 'focus'
+          ? t('activeWorkout.header.switchToListView', {
+              defaultValue: 'Switch to List view',
+            })
+          : t('activeWorkout.header.switchToFocusView', {
+              defaultValue: 'Switch to Focus view',
+            }),
+      group: 'workout',
+      onPress: onToggleViewMode,
+    });
+  }
   if (onRename) {
     menuItems.push({
       key: 'rename',
@@ -271,6 +299,20 @@ function ActiveWorkoutHeader({
       }),
       group: 'workout',
       onPress: onRename,
+    });
+  }
+  if (onEditNotes) {
+    menuItems.push({
+      key: 'notes',
+      label: hasNotes
+        ? t('activeWorkout.header.editWorkoutNotes', {
+            defaultValue: 'Edit workout notes',
+          })
+        : t('activeWorkout.header.addWorkoutNotes', {
+            defaultValue: 'Add workout notes',
+          }),
+      group: 'workout',
+      onPress: onEditNotes,
     });
   }
   if (onEditLocation) {
@@ -384,6 +426,27 @@ function ActiveWorkoutHeader({
             ) : null}
           </View>
         </View>
+
+        {!buttonsInStrip && onEndWorkout && (
+          <Pressable
+            onPress={onEndWorkout}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            accessibilityRole="button"
+            accessibilityLabel={t('activeWorkout.header.finishWorkout', {
+              defaultValue: 'Finish workout',
+            })}
+            testID="active-workout-finish"
+            className="mr-2 min-h-8 justify-center rounded-full px-3"
+            style={{ backgroundColor: accentPrimary }}
+          >
+            <Text
+              className="text-xs font-semibold"
+              style={{ color: '#ffffff' }}
+            >
+              {t('activeWorkout.header.finish', { defaultValue: 'Finish' })}
+            </Text>
+          </Pressable>
+        )}
 
         {/* Glass chrome is monochrome (see resolveHeaderActionColors), so the
             kebab takes the primary tint on that path. */}

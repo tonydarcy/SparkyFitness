@@ -20,6 +20,12 @@ interface ActiveWorkoutRenameModalProps {
   initialName: string;
   onCancel: () => void;
   onSubmit: (name: string) => void;
+  /** Overrides for reuse as another one-field prompt (workout notes). */
+  title?: string;
+  placeholder?: string;
+  multiline?: boolean;
+  /** Lets Save submit an empty value (clearing the field). */
+  allowEmpty?: boolean;
 }
 
 /**
@@ -32,6 +38,10 @@ export default function ActiveWorkoutRenameModal({
   initialName,
   onCancel,
   onSubmit,
+  title,
+  placeholder,
+  multiline = false,
+  allowEmpty = false,
 }: ActiveWorkoutRenameModalProps) {
   const { t } = useTranslation();
   const inputRef = useRef<TextInputInstance>(null);
@@ -44,7 +54,7 @@ export default function ActiveWorkoutRenameModal({
   }
   const trimmed = value.trim();
   const submit = () => {
-    if (trimmed.length > 0) onSubmit(trimmed);
+    if (trimmed.length > 0 || allowEmpty) onSubmit(trimmed);
   };
 
   return (
@@ -73,19 +83,31 @@ export default function ActiveWorkoutRenameModal({
               accessible={false}
             >
               <Text className="text-lg font-semibold text-text-primary mb-3">
-                {t('workout.renameWorkout', { defaultValue: 'Rename workout' })}
+                {title ??
+                  t('workout.renameWorkout', {
+                    defaultValue: 'Rename workout',
+                  })}
               </Text>
               <FormInput
                 ref={inputRef}
                 value={value}
                 onChangeText={setValue}
-                placeholder={t('workout.renamePlaceholder', {
-                  defaultValue: 'Workout name',
-                })}
-                autoCapitalize="words"
-                autoCorrect={false}
-                returnKeyType="done"
-                onSubmitEditing={submit}
+                placeholder={
+                  placeholder ??
+                  t('workout.renamePlaceholder', {
+                    defaultValue: 'Workout name',
+                  })
+                }
+                autoCapitalize={multiline ? 'sentences' : 'words'}
+                autoCorrect={multiline}
+                multiline={multiline}
+                style={
+                  multiline
+                    ? { minHeight: 96, textAlignVertical: 'top' }
+                    : undefined
+                }
+                returnKeyType={multiline ? 'default' : 'done'}
+                onSubmitEditing={multiline ? undefined : submit}
               />
               <View className="flex-row justify-end gap-2 mt-4">
                 <Button variant="ghost" onPress={onCancel}>
@@ -94,7 +116,7 @@ export default function ActiveWorkoutRenameModal({
                 <Button
                   variant="primary"
                   onPress={submit}
-                  disabled={trimmed.length === 0}
+                  disabled={!allowEmpty && trimmed.length === 0}
                 >
                   {t('common.save', { defaultValue: 'Save' })}
                 </Button>

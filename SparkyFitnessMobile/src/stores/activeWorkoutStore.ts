@@ -494,6 +494,13 @@ export interface ActiveWorkoutState {
    * Paused → adjusts the captured remaining time. Ready → no-op.
    */
   adjustRest: (deltaSec: number) => void;
+  /**
+   * Starts a rest by hand from the ready state: the given seconds, else the
+   * on-deck set's rest, else the default rest. No-op while a rest exists.
+   */
+  startManualRest: (seconds?: number) => void;
+  /** Restarts a running or paused rest from `seconds`, keeping its state. */
+  setRestRemaining: (seconds: number) => void;
   /** Skip the current rest — clears to 'ready' without advancing the cursor. */
   dismissRest: () => void;
   /** Guarded transition fired by the HUD tick when `endsAt` passes. */
@@ -639,6 +646,8 @@ export interface ActiveWorkoutState {
   doExerciseNow: (entryId: string, anchorEntryId?: string) => void;
   /** Update session location */
   setSessionLocation: (location: string | null) => void;
+  /** Session-level notes, saved with the workout by autosave. */
+  setSessionNotes: (notes: string | null) => void;
   /**
    * Fold an autosave response back into the store. `sentRevision` is the
    * `sessionRevision` captured when the request's payload was built: if no
@@ -2251,6 +2260,48 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         // 'ready' → no-op.
       },
 
+      startManualRest: (seconds) => {
+        const state = get();
+        if (state.rest.state !== 'ready' || state.activeSetId == null) return;
+        const rest = startRestForStep(
+          state.steps,
+          state.activeSetId,
+          state.session,
+          seconds
+        );
+        set({ rest });
+      },
+
+      setRestRemaining: (seconds) => {
+        const state = get();
+        const { rest } = state;
+        if (seconds <= 0) return;
+        if (rest.state === 'resting') {
+          cancelCurrentRestNotification(rest);
+          const token = ++restInstanceCounter;
+          set({
+            rest: {
+              ...rest,
+              durationSec: seconds,
+              endsAt: Date.now() + seconds * 1000,
+              scheduledNotificationId: null,
+              instanceToken: token,
+            },
+          });
+          scheduleActiveSetRestNotification(state, seconds, token);
+          return;
+        }
+        if (rest.state === 'paused') {
+          set({
+            rest: {
+              ...rest,
+              durationSec: seconds,
+              pausedRemainingMs: seconds * 1000,
+            },
+          });
+        }
+      },
+
       markRestReady: () => {
         const { rest } = get();
         if (
@@ -2984,6 +3035,19 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           edit.rest = READY_REST;
         }
         set(edit);
+      },
+
+      setSessionNotes: (notes) => {
+        const state = get();
+        const session = state.session;
+        if (!session) return;
+        const next = notes != null && notes.trim().length > 0 ? notes : null;
+        if ((session.notes ?? null) === next) return;
+        set({
+          session: { ...session, notes: next },
+          sessionRevision: state.sessionRevision + 1,
+          hasUnsavedChanges: true,
+        });
       },
 
       setSessionLocation: (location) => {

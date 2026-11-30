@@ -488,7 +488,13 @@
       "renameWorkout": "Rename workout",
       "reorderExercises": "Reorder exercises",
       "menu": "Workout menu",
-      "settings": "Workout settings"
+      "settings": "Workout settings",
+      "finish": "Finish",
+      "finishWorkout": "Finish workout",
+      "switchToListView": "Switch to List view",
+      "switchToFocusView": "Switch to Focus view",
+      "editWorkoutNotes": "Edit workout notes",
+      "addWorkoutNotes": "Add workout notes"
     },
     "exerciseCard": {
       "addNote": "Add a note for this exercise…",
@@ -531,7 +537,11 @@
       "resume": "Resume rest",
       "targetValue": "Target {{value}}",
       "shorten": "Shorten rest by 15 seconds",
-      "extend": "Extend rest by 15 seconds"
+      "extend": "Extend rest by 15 seconds",
+      "startRest": "Start rest timer",
+      "startRestHint": "Long press to choose how long",
+      "changeDurationHint": "Tap to change rest duration",
+      "chooseLength": "Rest length"
     },
     "setDetail": {
       "addNote": "Add a note for this set…",
@@ -629,7 +639,11 @@
       "backToCurrent": "Back to current"
     },
     "setDeleted": "Set {{setNumber}} deleted",
-    "setDeletedUndo": "Tap to undo"
+    "setDeletedUndo": "Tap to undo",
+    "notes": {
+      "title": "Workout notes",
+      "placeholder": "How did it go?"
+    }
   },
   "addSheet": {
     "food": "Food",
