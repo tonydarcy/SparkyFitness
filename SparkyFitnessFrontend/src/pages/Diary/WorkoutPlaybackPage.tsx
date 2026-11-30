@@ -59,6 +59,7 @@ import {
   insertExerciseIntoWorkoutDraft,
   restoreRemovedWorkoutSet,
   adjustWorkoutPlaybackRest,
+  buildPresetCreateRequestFromDraft,
   saveWorkoutPlaybackDraftToStorage,
   setWorkoutPlaybackPointer,
   setWorkoutPlaybackRestTimer,
@@ -200,6 +201,7 @@ function startRestTimer(
 const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
   const { t } = useTranslation();
   const { weightUnit, timezone } = usePreferences();
+  const { isActingOnBehalf } = useActiveUser();
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -1250,6 +1252,11 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
         totalSets: finalStats.totalSets,
         volume: totalVolume,
         sessionId: saved?.id,
+        // A preset is saved under the signed-in account, so it isn't
+        // offered while logging for someone else.
+        presetRequest: isActingOnBehalf
+          ? undefined
+          : buildPresetCreateRequestFromDraft(draft, draft.name),
         exercises: (saved?.exercises ?? []).map((exercise) => ({
           id: exercise.id,
           name: exercise.exercise_snapshot?.name ?? '',
@@ -1280,6 +1287,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
     createPresetSession,
     draft,
     elapsedSeconds,
+    isActingOnBehalf,
     ownerId,
     t,
     timezone,
