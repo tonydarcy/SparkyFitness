@@ -5710,6 +5710,8 @@
   },
   "addSheetActions": {
     "noServerTitle": "No Server Connected",
+    "offlineTitle": "Offline",
+    "offlineMessage": "Your server can't be reached right now. Connect to the internet to do this.",
     "configureForExercise": "Configure your server connection in Settings to add an exercise.",
     "configureForWorkout": "Configure your server connection in Settings to start a workout.",
     "configureForCopy": "Configure your server connection in Settings to copy from yesterday.",

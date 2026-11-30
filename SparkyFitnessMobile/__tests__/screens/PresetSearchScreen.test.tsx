@@ -6,6 +6,7 @@ import {
   useWorkoutPresets,
   useWorkoutPresetSearch,
   useProfile,
+  useServerConnection,
 } from '../../src/hooks';
 import {
   useAppPreferencesStore,
@@ -27,6 +28,10 @@ jest.mock('../../src/hooks', () => ({
   useWorkoutPresetSearch: jest.fn(),
   useRefetchOnFocus: jest.fn(),
   useProfile: jest.fn(() => ({ profile: undefined, isLoading: false })),
+  useServerConnection: jest.fn(() => ({
+    status: 'connected',
+    refetch: jest.fn(),
+  })),
 }));
 
 jest.mock('../../src/hooks/useNavigationActionGuard', () => ({
@@ -185,6 +190,17 @@ describe('PresetSearchScreen', () => {
       isNavigationLocked: false,
       runNavigationAction: (action: () => void) => action(),
     } as any);
+  });
+
+  it('shows the offline banner only while the server is unreachable', () => {
+    expect(renderScreen().queryByTestId('offline-banner')).toBeNull();
+
+    jest.mocked(useServerConnection).mockReturnValue({
+      status: 'unreachable',
+      refetch: jest.fn(),
+    } as unknown as ReturnType<typeof useServerConnection>);
+
+    expect(renderScreen().getByTestId('offline-banner')).toBeTruthy();
   });
 
   it('titles the header "Start Workout" and renders the pinned empty-workout row', () => {

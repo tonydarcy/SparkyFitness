@@ -20,7 +20,9 @@ import {
   useWorkoutPresetSearch,
   useRefetchOnFocus,
   useProfile,
+  useServerConnection,
 } from '../hooks';
+import OfflineBanner from '../components/OfflineBanner';
 import { useActiveWorkoutPlan } from '../hooks/useActiveWorkoutPlan';
 import {
   deriveShareStatus,
@@ -77,6 +79,7 @@ const PresetSearchScreen: React.FC<PresetSearchScreenProps> = ({
   const [startingId, setStartingId] = useState<string | number | null>(null);
 
   const { presets, isLoading, isError, refetch } = useWorkoutPresets();
+  const { status: connectionStatus } = useServerConnection();
   const { plan: activePlan } = useActiveWorkoutPlan();
   const { searchResults, isSearching, isSearchActive, isSearchError } =
     useWorkoutPresetSearch(searchText);
@@ -418,6 +421,7 @@ const PresetSearchScreen: React.FC<PresetSearchScreenProps> = ({
   return (
     <View className="flex-1 bg-background">
       {header}
+      {connectionStatus === 'unreachable' && <OfflineBanner />}
 
       {/* Search bar */}
       <View className="px-4 py-2 border-b border-border-subtle">
