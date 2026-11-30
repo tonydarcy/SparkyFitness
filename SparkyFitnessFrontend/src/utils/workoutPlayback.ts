@@ -142,6 +142,8 @@ export type WorkoutSetEditableField =
   | 'rest_time'
   | 'set_type'
   | 'notes'
+  | 'rpe'
+  | 'rir'
   | 'timer_started_at_ms';
 
 export interface WorkoutPlaybackDraft {
@@ -574,6 +576,7 @@ export function createWorkoutPlaybackDraftFromPreset(
               rest_time: set.rest_time ?? DEFAULT_REST_SECONDS,
               notes: set.notes ?? null,
               rpe: set.rpe ?? null,
+              rir: set.rir ?? null,
               completed: false,
               completed_at: null,
             };
@@ -835,6 +838,7 @@ export function addWorkoutSetToExercise(
     rest_time: lastSet?.rest_time ?? DEFAULT_REST_SECONDS,
     notes: lastSet?.notes ?? null,
     rpe: lastSet?.rpe ?? null,
+    rir: lastSet?.rir ?? null,
     completed: false,
     completed_at: null,
   };

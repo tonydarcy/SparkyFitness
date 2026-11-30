@@ -353,6 +353,8 @@ const WorkoutPlaybackExercisesList = ({
                         timerStartedAtMs={set.timer_started_at_ms ?? null}
                         restTime={set.rest_time}
                         notes={set.notes}
+                        rpe={set.rpe ?? null}
+                        rir={set.rir ?? null}
                         completed={set.completed}
                         isNotesVisible={
                           setNotesVisibility[`${exerciseKey}-${setIndex}`] ??
