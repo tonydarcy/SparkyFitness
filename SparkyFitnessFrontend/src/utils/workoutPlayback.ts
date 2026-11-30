@@ -18,6 +18,7 @@ import {
   type UpdatePresetSessionRequest,
   type WorkoutFormat,
 } from '@workspace/shared';
+import type { WorkoutPresetCreateRequest } from '@workspace/shared';
 import type { WorkoutPreset, WorkoutPresetSet } from '@/types/workout';
 import { kgToLbs } from '@/utils/unitConversions';
 import type { WeightUnit } from '@/contexts/PreferencesContext';
@@ -1806,4 +1807,43 @@ export function adjustWorkoutPlaybackRest(
     target_end_timestamp_ms:
       timer.state === 'running' ? nowMs + remaining * 1000 : null,
   });
+}
+
+/**
+ * A new private workout preset from a workout as it was played: its
+ * exercises in their final order with their sets. Exercises no longer in the
+ * library are left out.
+ */
+export function buildPresetCreateRequestFromDraft(
+  draft: WorkoutPlaybackDraft,
+  name: string
+): WorkoutPresetCreateRequest {
+  return {
+    name,
+    description: draft.description,
+    is_public: false,
+    workout_format: draft.workout_format ?? 'standard',
+    time_cap_seconds: draft.time_cap_seconds ?? null,
+    exercises: draft.exercises
+      .filter(
+        (
+          exercise
+        ): exercise is WorkoutPlaybackExerciseDraft & {
+          exercise_id: string;
+        } => exercise.exercise_id != null
+      )
+      .map((exercise, index) => ({
+        exercise_id: exercise.exercise_id,
+        sort_order: index,
+        sets: exercise.sets.map((set, setIndex) => ({
+          set_number: setIndex + 1,
+          set_type: set.set_type ?? null,
+          reps: toNullableNumber(set.reps),
+          weight: toNullableNumber(set.weight),
+          duration: toNullableNumber(set.duration),
+          distance: toNullableNumber(set.distance),
+          rest_time: toNullableNumber(set.rest_time),
+        })),
+      })),
+  };
 }

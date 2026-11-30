@@ -34,6 +34,7 @@ import {
   adjustWorkoutPlaybackRest,
   formatWorkoutVolume,
   setWorkoutPlaybackRestTimer,
+  buildPresetCreateRequestFromDraft,
 } from '@/utils/workoutPlayback';
 
 const createPresetFixture = (): WorkoutPreset =>
@@ -1138,5 +1139,46 @@ describe('workout player undo, rest nudges and volume', () => {
     expect(formatWorkoutVolume(100, 'kg')).toBe('100 kg');
     expect(formatWorkoutVolume(100, 'lbs')).toBe('220.5 lbs');
     expect(formatWorkoutVolume(100, 'st_lbs')).toBe('220.5 lbs');
+  });
+});
+
+describe('buildPresetCreateRequestFromDraft', () => {
+  it('keeps the played exercises in order with their sets', () => {
+    const draft = createWorkoutPlaybackDraftFromPreset(
+      createPresetFixture(),
+      '2026-04-27'
+    );
+    const request = buildPresetCreateRequestFromDraft(
+      { ...draft, exercises: [...draft.exercises].reverse() },
+      'Upper Body copy'
+    );
+    expect(request.name).toBe('Upper Body copy');
+    expect(request.is_public).toBe(false);
+    expect(request.exercises.map((e) => e.exercise_id)).toEqual([
+      'exercise-2',
+      'exercise-1',
+    ]);
+    expect(request.exercises[1]?.sort_order).toBe(1);
+    expect(request.exercises[1]?.sets).toEqual([
+      expect.objectContaining({ set_number: 1, reps: 8, weight: 80 }),
+      expect.objectContaining({ set_number: 2, reps: 8, weight: 80 }),
+    ]);
+  });
+
+  it('leaves out exercises deleted from the library', () => {
+    const draft = createWorkoutPlaybackDraftFromPreset(
+      createPresetFixture(),
+      '2026-04-27'
+    );
+    const request = buildPresetCreateRequestFromDraft(
+      {
+        ...draft,
+        exercises: draft.exercises.map((e, i) =>
+          i === 0 ? { ...e, exercise_id: null } : e
+        ),
+      },
+      'x'
+    );
+    expect(request.exercises.map((e) => e.exercise_id)).toEqual(['exercise-2']);
   });
 });

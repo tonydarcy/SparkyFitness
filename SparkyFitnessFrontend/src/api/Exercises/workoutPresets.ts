@@ -1,4 +1,5 @@
 import { apiCall } from '@/api/api';
+import type { WorkoutPresetCreateRequest } from '@workspace/shared';
 import type { PaginatedWorkoutPresets, WorkoutPreset } from '@/types/workout';
 
 export const getWorkoutPresets = async (
@@ -12,7 +13,9 @@ export const getWorkoutPresets = async (
 };
 
 export const createWorkoutPreset = async (
-  presetData: Omit<WorkoutPreset, 'id' | 'created_at' | 'updated_at'>
+  presetData:
+    | Omit<WorkoutPreset, 'id' | 'created_at' | 'updated_at'>
+    | WorkoutPresetCreateRequest
 ): Promise<WorkoutPreset> => {
   return apiCall('/workout-presets', {
     method: 'POST',

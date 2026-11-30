@@ -1775,7 +1775,10 @@
       "calories": "Calories",
       "sets": "Sets",
       "volume": "Volume",
-      "done": "Done"
+      "done": "Done",
+      "saveAsPreset": "Save as preset",
+      "presetName": "Preset name",
+      "presetSaved": "Saved as a preset."
     },
     "alternatives": {
       "heading": "Instead of {{name}}",

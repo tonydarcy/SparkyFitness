@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { WorkoutPresetCreateRequest } from '@workspace/shared';
 import { Trophy } from 'lucide-react';
 import {
   Dialog,
@@ -9,6 +11,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { useCreateWorkoutPresetMutation } from '@/hooks/Exercises/useWorkoutPresets';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { formatWorkoutVolume } from '@/utils/workoutPlayback';
 import { formatSecondsClock } from '@/utils/timeFormatters';
@@ -25,6 +29,8 @@ export interface WorkoutFinishSummary {
   /** The saved session, for end-of-workout feedback (#1560). */
   sessionId?: string;
   exercises?: { id: string; name: string }[];
+  /** The workout as a new preset, offered as "Save as preset". */
+  presetRequest?: WorkoutPresetCreateRequest;
 }
 
 interface WorkoutPlaybackFinishDialogProps {
@@ -105,6 +111,12 @@ export default function WorkoutPlaybackFinishDialog({
             exercises={summary.exercises ?? []}
           />
         )}
+        {summary?.presetRequest && (
+          <SaveAsPresetSection
+            key={summary.sessionId ?? summary.name}
+            request={summary.presetRequest}
+          />
+        )}
         <DialogFooter>
           <Button type="button" className="w-full" onClick={onClose}>
             {t('exercise.workoutFinishSummary.done', 'Done')}
@@ -112,5 +124,60 @@ export default function WorkoutPlaybackFinishDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Offers to keep the workout just finished as a new private preset. */
+function SaveAsPresetSection({
+  request,
+}: {
+  request: WorkoutPresetCreateRequest;
+}) {
+  const { t } = useTranslation();
+  const [name, setName] = useState<string | null>(null);
+  const { mutate, isPending, isSuccess } = useCreateWorkoutPresetMutation();
+
+  if (isSuccess) {
+    return (
+      <p className="text-center text-sm text-muted-foreground">
+        {t('exercise.workoutFinishSummary.presetSaved', 'Saved as a preset.')}
+      </p>
+    );
+  }
+  if (name === null) {
+    return (
+      <Button
+        type="button"
+        variant="outline"
+        className="w-full"
+        onClick={() => setName(request.name)}
+      >
+        {t('exercise.workoutFinishSummary.saveAsPreset', 'Save as preset')}
+      </Button>
+    );
+  }
+  const trimmed = name.trim();
+  return (
+    <form
+      className="flex gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (trimmed) mutate({ ...request, name: trimmed });
+      }}
+    >
+      <Input
+        aria-label={t(
+          'exercise.workoutFinishSummary.presetName',
+          'Preset name'
+        )}
+        value={name}
+        maxLength={255}
+        onChange={(event) => setName(event.target.value)}
+        autoFocus
+      />
+      <Button type="submit" disabled={!trimmed || isPending}>
+        {t('common.save', 'Save')}
+      </Button>
+    </form>
   );
 }
