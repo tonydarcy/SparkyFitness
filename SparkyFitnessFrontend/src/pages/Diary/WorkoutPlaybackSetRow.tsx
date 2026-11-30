@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { RIR_MAX, RIR_MIN } from '@workspace/shared';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import type { WeightUnit } from '@/contexts/PreferencesContext';
 import {
@@ -65,6 +66,8 @@ interface WorkoutPlaybackSetRowProps {
   notes: string | null | undefined;
   /** Rate of perceived exertion, 1 to 10; null when not given. */
   rpe?: number | null;
+  /** Reps in reserve, 0 (failure) to 10; null when not given. */
+  rir?: number | null;
   completed: boolean;
   isNotesVisible: boolean;
   onToggleNotesVisibility: (setKey: string) => void;
@@ -100,6 +103,7 @@ const WorkoutPlaybackSetRow = ({
   restTime,
   notes,
   rpe,
+  rir,
   completed,
   isNotesVisible,
   onToggleNotesVisibility,
@@ -419,35 +423,44 @@ const WorkoutPlaybackSetRow = ({
           </div>
 
           {isNotesVisible && (
-            <div className="flex items-center gap-2">
-              <label
-                className="text-xs text-muted-foreground"
-                htmlFor={`rpe-${exerciseKey}-${setIndex}`}
-              >
-                {t('workout.rpe', 'RPE')}
-              </label>
-              <Input
-                id={`rpe-${exerciseKey}-${setIndex}`}
-                type="number"
-                inputMode="decimal"
-                min={1}
-                max={10}
-                step={0.5}
-                className="h-8 w-20"
-                value={rpe ?? ''}
-                onClick={(event) => event.stopPropagation()}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  const parsed = Number(value);
-                  onSetFieldChange(
-                    pointer,
-                    'rpe',
-                    value === '' || !Number.isFinite(parsed)
-                      ? null
-                      : Math.min(10, Math.max(1, parsed))
-                  );
-                }}
-              />
+            <div className="flex items-center gap-4">
+              {(
+                [
+                  ['rpe', t('workout.rpe', 'RPE'), rpe, 1, 10],
+                  ['rir', t('workout.rir', 'RIR'), rir, RIR_MIN, RIR_MAX],
+                ] as const
+              ).map(([field, label, value, min, max]) => (
+                <div key={field} className="flex items-center gap-2">
+                  <label
+                    className="text-xs text-muted-foreground"
+                    htmlFor={`${field}-${exerciseKey}-${setIndex}`}
+                  >
+                    {label}
+                  </label>
+                  <Input
+                    id={`${field}-${exerciseKey}-${setIndex}`}
+                    type="number"
+                    inputMode="decimal"
+                    min={min}
+                    max={max}
+                    step={0.5}
+                    className="h-8 w-20"
+                    value={value ?? ''}
+                    onClick={(event) => event.stopPropagation()}
+                    onChange={(event) => {
+                      const raw = event.target.value;
+                      const parsed = Number(raw);
+                      onSetFieldChange(
+                        pointer,
+                        field,
+                        raw === '' || !Number.isFinite(parsed)
+                          ? null
+                          : Math.min(max, Math.max(min, parsed))
+                      );
+                    }}
+                  />
+                </div>
+              ))}
             </div>
           )}
           {isNotesVisible && (

@@ -84,6 +84,17 @@ describe('WorkoutPlaybackSetRow RPE', () => {
     );
   });
 
+  it('records RIR from 0 (failure) to 10', () => {
+    const onSetFieldChange = jest.fn();
+    renderRow({ isNotesVisible: true, onSetFieldChange });
+    fireEvent.change(screen.getByLabelText('RIR'), { target: { value: '0' } });
+    expect(onSetFieldChange).toHaveBeenLastCalledWith(
+      { exerciseIndex: 0, setIndex: 2 },
+      'rir',
+      0
+    );
+  });
+
   it('hides RPE while the set note is closed', () => {
     renderRow();
     expect(screen.queryByLabelText('RPE')).toBeNull();

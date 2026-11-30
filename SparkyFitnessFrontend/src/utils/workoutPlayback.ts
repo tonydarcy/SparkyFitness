@@ -143,6 +143,7 @@ export type WorkoutSetEditableField =
   | 'set_type'
   | 'notes'
   | 'rpe'
+  | 'rir'
   | 'timer_started_at_ms';
 
 export interface WorkoutPlaybackDraft {
