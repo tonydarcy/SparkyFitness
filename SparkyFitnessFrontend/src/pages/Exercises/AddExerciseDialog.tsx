@@ -33,6 +33,8 @@ interface AddExerciseDialogProps {
     'suggested' | 'my-exercises' | 'workout-preset' | 'online' | 'custom';
   /** Set when replacing an exercise: adds a ranked "Suggested" tab. */
   replaceFor?: ExerciseReplaceContext;
+  /** Overrides the dialog title (e.g. "Start Workout" when picking a preset to play). */
+  title?: string;
 }
 
 type AddExerciseDialogTab = NonNullable<AddExerciseDialogProps['initialTab']>;
@@ -44,6 +46,7 @@ const AddExerciseDialog = ({
   mode,
   onWorkoutPresetSelected,
   initialTab,
+  title,
   replaceFor,
 }: AddExerciseDialogProps) => {
   const { t } = useTranslation();
@@ -108,11 +111,16 @@ const AddExerciseDialog = ({
       >
         <DialogHeader>
           <DialogTitle className="text-center">
-            {replaceFor
-              ? t('exercise.addExerciseDialog.replaceTitle', 'Replace Exercise')
-              : mode === 'diary'
-                ? t('exercise.addExerciseDialog.diaryTitle', 'Log Exercise')
-                : t('exercise.addExerciseDialog.title', 'Add Exercise')}
+            {title
+              ? title
+              : replaceFor
+                ? t(
+                    'exercise.addExerciseDialog.replaceTitle',
+                    'Replace Exercise'
+                  )
+                : mode === 'diary'
+                  ? t('exercise.addExerciseDialog.diaryTitle', 'Log Exercise')
+                  : t('exercise.addExerciseDialog.title', 'Add Exercise')}
           </DialogTitle>
           <DialogDescription className="text-center">
             {mode === 'diary'

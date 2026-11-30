@@ -760,6 +760,11 @@ const ExerciseCard = ({
             onWorkoutPresetSelected={handleWorkoutPresetSelected}
             mode="diary"
             initialTab={addDialogInitialTab}
+            title={
+              addDialogIntent === 'playback'
+                ? t('exerciseCard.startWorkoutButton', 'Start Workout')
+                : undefined
+            }
           />
         </div>
       </CardHeader>
@@ -914,10 +919,12 @@ const ExerciseCard = ({
             <p className="dark:text-slate-300">
               {t('exerciseCard.noEntries', 'No exercise entries for this day.')}
             </p>
-            <Button variant="outline" size="sm" onClick={handleOpenAddDialog}>
-              <Dumbbell className="w-4 h-4" />
-              {t('exerciseCard.logFirstExercise', 'Log an exercise')}
-            </Button>
+            {canLinkWorkouts && (
+              <Button variant="outline" size="sm" onClick={handleOpenAddDialog}>
+                <Dumbbell className="w-4 h-4" />
+                {t('exerciseCard.logFirstExercise', 'Log an exercise')}
+              </Button>
+            )}
           </div>
         ) : (
           <div className="space-y-4">

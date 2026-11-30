@@ -72,7 +72,7 @@ const WorkoutPresetSelector: React.FC<WorkoutPresetSelectorProps> = ({
   const debouncedSearchTerm = useDebounce(searchTerm, 300);
   const { user } = useAuth();
 
-  const { data: presetData } = useWorkoutPresets(user?.id);
+  const { data: presetData } = useWorkoutPresets(user?.id, 1, 100);
   const {
     data: searchResults,
     isLoading: isSearchLoading,
@@ -199,8 +199,8 @@ const WorkoutPresetSelector: React.FC<WorkoutPresetSelectorProps> = ({
             {filteredOtherPresets.length > 0 && (
               <PresetSection
                 title={t(
-                  'exercise.workoutPresetSelector.allPresetsTitle',
-                  'All Presets'
+                  'exercise.workoutPresetSelector.morePresetsTitle',
+                  'More Presets'
                 )}
                 presets={filteredOtherPresets}
                 onSelect={onPresetSelected}

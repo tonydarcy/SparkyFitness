@@ -32,6 +32,6 @@ describe('WorkoutPresetSelector', () => {
     for (let i = 1; i <= 8; i++) {
       expect(screen.getByText(`Preset ${i}`)).toBeInTheDocument();
     }
-    expect(screen.getByText('All Presets')).toBeInTheDocument();
+    expect(screen.getByText('More Presets')).toBeInTheDocument();
   });
 });
