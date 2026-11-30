@@ -119,6 +119,27 @@ describe('ActiveWorkoutRestBar', () => {
     );
   });
 
+  it('starts a rest from the ready timer button and picks a length on long press', () => {
+    const onStartRest = jest.fn();
+    const onPickRestDuration = jest.fn();
+    const { getByLabelText } = renderBar({
+      state: 'ready',
+      onStartRest,
+      onPickRestDuration,
+    });
+    fireEvent.press(getByLabelText('Start rest timer'));
+    expect(onStartRest).toHaveBeenCalledTimes(1);
+    fireEvent(getByLabelText('Start rest timer'), 'longPress');
+    expect(onPickRestDuration).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the length picker from the running countdown', () => {
+    const onPickRestDuration = jest.fn();
+    const { getByLabelText } = renderBar({ onPickRestDuration });
+    fireEvent.press(getByLabelText('0:45'));
+    expect(onPickRestDuration).toHaveBeenCalledTimes(1);
+  });
+
   it('renders the countdown and the on-deck label', () => {
     const { getByText } = renderBar();
     expect(getByText('0:45')).toBeTruthy();

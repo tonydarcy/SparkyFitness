@@ -49,6 +49,13 @@ interface ActiveWorkoutRestBarProps {
   onCompleteSet: () => void;
   /** Taps on the bar outside its controls (the buttons claim their own). */
   onPressBar?: () => void;
+  /** Ready state: starts a rest by hand (the timer button). */
+  onStartRest?: () => void;
+  /**
+   * Opens a rest length picker: long press on the ready state's timer button,
+   * or a tap on a running countdown.
+   */
+  onPickRestDuration?: () => void;
 }
 
 /**
@@ -83,6 +90,8 @@ function ActiveWorkoutRestBar({
   onResume,
   onCompleteSet,
   onPressBar,
+  onStartRest,
+  onPickRestDuration,
 }: ActiveWorkoutRestBarProps) {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
@@ -145,6 +154,24 @@ function ActiveWorkoutRestBar({
             </Text>
           )}
         </View>
+        {onStartRest && (
+          <Pressable
+            onPress={onStartRest}
+            onLongPress={onPickRestDuration}
+            // No slop on the right: Complete Set sits 8 px away.
+            hitSlop={{ ...HIT_SLOP, right: 0 }}
+            accessibilityRole="button"
+            accessibilityLabel={t('activeWorkout.rest.startRest', {
+              defaultValue: 'Start rest timer',
+            })}
+            accessibilityHint={t('activeWorkout.rest.startRestHint', {
+              defaultValue: 'Long press to choose how long',
+            })}
+            className="h-10 w-10 mr-2 rounded-full bg-raised items-center justify-center"
+          >
+            <Icon name="timer" size={18} color={accentPrimary} />
+          </Pressable>
+        )}
         <Pressable
           onPress={onCompleteSet}
           hitSlop={HIT_SLOP}
@@ -223,12 +250,22 @@ function ActiveWorkoutRestBar({
             </Pressable>
           </View>
 
-          <Text
-            className="px-2 text-3xl font-bold"
-            style={{ color: timerColor, fontVariant: ['tabular-nums'] }}
+          <Pressable
+            onPress={onPickRestDuration}
+            disabled={onPickRestDuration == null}
+            accessibilityRole="button"
+            accessibilityLabel={formatRestCountdown(remainingMs)}
+            accessibilityHint={t('activeWorkout.rest.changeDurationHint', {
+              defaultValue: 'Tap to change rest duration',
+            })}
           >
-            {formatRestCountdown(remainingMs)}
-          </Text>
+            <Text
+              className="px-2 text-3xl font-bold"
+              style={{ color: timerColor, fontVariant: ['tabular-nums'] }}
+            >
+              {formatRestCountdown(remainingMs)}
+            </Text>
+          </Pressable>
 
           <View
             className="flex-1 flex-row items-center justify-end"

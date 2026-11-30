@@ -61,6 +61,11 @@ export function buildActiveWorkoutUpdateBody(
     // the server's min(1) name validation isn't tripped.
     ...(trimmedName.length > 0 ? { name: trimmedName } : {}),
     location: state.session.location ?? null,
+    // Sent only when the session carries the field, so a session from an
+    // older server never clears notes it did not know about.
+    ...(state.session.notes !== undefined
+      ? { notes: state.session.notes }
+      : {}),
     exercises: buildSessionExercisesPayload(
       state.session,
       state.completedSetIds,
@@ -90,6 +95,7 @@ export function buildActiveWorkoutCreateBody(
     entry_date: pending.entryDate,
     source: 'sparky',
     location: body.location,
+    ...(body.notes != null ? { notes: body.notes } : {}),
     exercises: body.exercises,
     activity_details: body.activity_details,
     ...(pending.workoutPresetId != null

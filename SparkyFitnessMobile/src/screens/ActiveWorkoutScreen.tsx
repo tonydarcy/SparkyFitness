@@ -54,7 +54,7 @@ import {
 } from '../components/ActiveWorkoutRestBar';
 import RestCompleteFlash from '../components/RestCompleteFlash';
 import Toast from 'react-native-toast-message';
-import type { ActionSheetRef } from '../components/ActionSheet';
+import ActionSheet, { type ActionSheetRef } from '../components/ActionSheet';
 import { type AnchorRect } from '../components/AnchoredMenu';
 import type { ExerciseSetRestSheetRef } from '../components/ExerciseSetRestSheet';
 import ExerciseSetRestSheet from '../components/ExerciseSetRestSheet';
@@ -101,6 +101,7 @@ import {
   resolveSnapshotModality,
   isCardioModality,
   isDurationModality,
+  formatRestCountdown,
 } from '../utils/workoutSession';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { resolveWarmupOptions } from '../utils/warmupSettings';
@@ -112,6 +113,9 @@ import { useLiveCoachingSignals } from '../hooks/useLiveCoachingSignals';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type Props = RootStackScreenProps<'ActiveWorkout'>;
+
+/** Rest lengths offered when a rest is started or re-timed by hand. */
+const MANUAL_REST_CHOICES_SEC = [30, 60, 90, 120, 180, 240] as const;
 
 function ActiveWorkoutScreen({ navigation, route }: Props) {
   useLiveCoachingSignals();
@@ -158,10 +162,9 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   // The one-exercise view replaces the rail, Now card and the list (standard
   // format only; interval formats keep their HUD, and guided mode keeps the
   // list, whose guided card runs the spoken cues).
-  const focusMode =
-    activeWorkoutView === 'focus' &&
-    (workoutFormat ?? 'standard') === 'standard' &&
-    !guidedWorkoutEnabled;
+  const canToggleView =
+    (workoutFormat ?? 'standard') === 'standard' && !guidedWorkoutEnabled;
+  const focusMode = activeWorkoutView === 'focus' && canToggleView;
 
   const isFocused = useIsFocused();
   const [verifiedSourcePresetId, setVerifiedSourcePresetId] = useState<
@@ -565,6 +568,46 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     useActiveWorkoutStore.getState().renameSession(newName);
     setRenameVisible(false);
   }, []);
+
+  const [notesVisible, setNotesVisible] = useState(false);
+  const handleNotesSubmit = useCallback((notes: string) => {
+    useActiveWorkoutStore.getState().setSessionNotes(notes);
+    setNotesVisible(false);
+  }, []);
+  const handleOpenNotes = useCallback(() => setNotesVisible(true), []);
+
+  // The view switch lives in the workout menu so a lifter can flip between
+  // the list and one exercise at a time without leaving the workout.
+  const handleToggleViewMode = useCallback(() => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    const prefs = useAppPreferencesStore.getState();
+    prefs.setActiveWorkoutView(
+      prefs.activeWorkoutView === 'focus' ? 'list' : 'focus'
+    );
+  }, []);
+
+  // Rest started or re-timed by hand: the timer button, its long press and a
+  // tap on the running countdown share one length picker.
+  const restLengthSheetRef = useRef<ActionSheetRef>(null);
+  const handleStartRest = useCallback(() => {
+    useActiveWorkoutStore.getState().startManualRest();
+  }, []);
+  const handlePickRestDuration = useCallback(() => {
+    restLengthSheetRef.current?.present();
+  }, []);
+  const restLengthItems = useMemo(
+    () =>
+      MANUAL_REST_CHOICES_SEC.map((seconds) => ({
+        key: `rest-${seconds}`,
+        label: formatRestCountdown(seconds * 1000),
+        onPress: () => {
+          const store = useActiveWorkoutStore.getState();
+          if (store.rest.state === 'ready') store.startManualRest(seconds);
+          else store.setRestRemaining(seconds);
+        },
+      })),
+    []
+  );
 
   const [locationVisible, setLocationVisible] = useState(false);
   const handleLocationSubmit = useCallback((location: string | null) => {
@@ -1244,6 +1287,10 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
           onReorder={reorderItemCount >= 2 ? handleOpenReorder : undefined}
           onOpenSettings={handleOpenWorkoutSettings}
           onClearAllSets={hasAnyCompletedSets ? handleClearAllSets : undefined}
+          viewMode={canToggleView ? activeWorkoutView : undefined}
+          onToggleViewMode={canToggleView ? handleToggleViewMode : undefined}
+          onEditNotes={handleOpenNotes}
+          hasNotes={(session.notes ?? '').length > 0}
           buttonsInStrip={railBeside}
           openMenuRef={openMenuRef}
         />
@@ -1407,6 +1454,8 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
           onResume={handleResumeRest}
           onCompleteSet={handleCompleteActiveSet}
           onPressBar={handlePressRestBar}
+          onStartRest={handleStartRest}
+          onPickRestDuration={handlePickRestDuration}
         />
       )}
 
@@ -1434,6 +1483,29 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
         initialName={session.name}
         onCancel={() => setRenameVisible(false)}
         onSubmit={handleRenameSubmit}
+      />
+
+      <ActiveWorkoutRenameModal
+        visible={notesVisible}
+        initialName={session.notes ?? ''}
+        title={t('activeWorkout.notes.title', {
+          defaultValue: 'Workout notes',
+        })}
+        placeholder={t('activeWorkout.notes.placeholder', {
+          defaultValue: 'How did it go?',
+        })}
+        multiline
+        allowEmpty
+        onCancel={() => setNotesVisible(false)}
+        onSubmit={handleNotesSubmit}
+      />
+
+      <ActionSheet
+        ref={restLengthSheetRef}
+        title={t('activeWorkout.rest.chooseLength', {
+          defaultValue: 'Rest length',
+        })}
+        items={restLengthItems}
       />
 
       <ActiveWorkoutLocationModal

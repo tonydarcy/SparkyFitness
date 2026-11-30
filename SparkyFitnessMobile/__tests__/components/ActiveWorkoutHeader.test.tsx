@@ -187,6 +187,42 @@ describe('ActiveWorkoutHeader', () => {
     expect(onDiscard).toHaveBeenCalledTimes(1);
   });
 
+  it('shows a Finish pill that runs the finish flow', () => {
+    const onEndWorkout = jest.fn();
+    const { getByLabelText } = renderHeaderComponent({}, { onEndWorkout });
+    fireEvent.press(getByLabelText('Finish workout'));
+    expect(onEndWorkout).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides the Finish pill without a finish flow', () => {
+    const { queryByLabelText } = renderHeaderComponent({});
+    expect(queryByLabelText('Finish workout')).toBeNull();
+  });
+
+  it('offers the other view and workout notes from the menu', () => {
+    const onToggleViewMode = jest.fn();
+    const onEditNotes = jest.fn();
+    const progress = buildExerciseProgress(makeSession(), {});
+    const { getByLabelText, getByText } = render(
+      <ActiveWorkoutHeader
+        name="Push Day"
+        startedAt={start}
+        progress={progress}
+        onBack={jest.fn()}
+        onDiscard={jest.fn()}
+        viewMode="list"
+        onToggleViewMode={onToggleViewMode}
+        onEditNotes={onEditNotes}
+      />
+    );
+    fireEvent.press(getByLabelText('Workout menu'));
+    fireEvent.press(getByText('Switch to Focus view'));
+    expect(onToggleViewMode).toHaveBeenCalledTimes(1);
+    fireEvent.press(getByLabelText('Workout menu'));
+    fireEvent.press(getByText('Add workout notes'));
+    expect(onEditNotes).toHaveBeenCalledTimes(1);
+  });
+
   it('shows Rename workout and fires onRename when provided', () => {
     const onRename = jest.fn();
     const { getByLabelText, getByText } = renderHeaderComponent(
