@@ -1,6 +1,12 @@
 import { useState, memo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeftRight, ChevronDown } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowLeftRight,
+  ArrowUp,
+  ChevronDown,
+  X,
+} from 'lucide-react';
 import {
   DEFAULT_DROP_SET_COUNT,
   DEFAULT_DROP_SET_PERCENT,
@@ -44,6 +50,10 @@ interface WorkoutPlaybackExercisesListProps {
   onReplaceExercise?: (exerciseIndex: number) => void;
   /** Swaps in the slot's backup exercise, keeping its sets. */
   onUseBackupExercise?: (exerciseIndex: number) => void;
+  /** Move the exercise up (-1) or down (1) in the workout. */
+  onMoveExercise?: (exerciseIndex: number, direction: -1 | 1) => void;
+  /** Take the exercise out of the workout. */
+  onRemoveExercise?: (exerciseIndex: number) => void;
   /** "Use my usual" / "Use the adjusted suggestion" (#1560). */
   onAdaptiveDeclined?: (exerciseIndex: number, declined: boolean) => void;
   weightUnit: WeightUnit;
@@ -63,6 +73,8 @@ const WorkoutPlaybackExercisesList = ({
   onAddDropSets,
   onReplaceExercise,
   onUseBackupExercise,
+  onMoveExercise,
+  onRemoveExercise,
   onAdaptiveDeclined,
   weightUnit,
 }: WorkoutPlaybackExercisesListProps) => {
@@ -189,6 +201,50 @@ const WorkoutPlaybackExercisesList = ({
                     onClick={() => onReplaceExercise(exerciseIndex)}
                   >
                     <ArrowLeftRight className="h-4 w-4" />
+                  </button>
+                )}
+                {onMoveExercise && exercises.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
+                      disabled={exerciseIndex === 0}
+                      aria-label={t(
+                        'exercise.workoutPlaybackPage.moveExerciseUp',
+                        'Move {{name}} up',
+                        { name: exercise.exercise_name }
+                      )}
+                      onClick={() => onMoveExercise(exerciseIndex, -1)}
+                    >
+                      <ArrowUp className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
+                      disabled={exerciseIndex === exercises.length - 1}
+                      aria-label={t(
+                        'exercise.workoutPlaybackPage.moveExerciseDown',
+                        'Move {{name}} down',
+                        { name: exercise.exercise_name }
+                      )}
+                      onClick={() => onMoveExercise(exerciseIndex, 1)}
+                    >
+                      <ArrowDown className="h-4 w-4" />
+                    </button>
+                  </>
+                )}
+                {onRemoveExercise && exercises.length > 1 && (
+                  <button
+                    type="button"
+                    className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-destructive"
+                    aria-label={t(
+                      'exercise.workoutPlaybackPage.removeExerciseNamed',
+                      'Remove {{name}} from this workout',
+                      { name: exercise.exercise_name }
+                    )}
+                    onClick={() => onRemoveExercise(exerciseIndex)}
+                  >
+                    <X className="h-4 w-4" />
                   </button>
                 )}
                 <button

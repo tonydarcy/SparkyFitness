@@ -9,8 +9,10 @@ import {
 } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ToastAction } from '@/components/ui/toast';
+import { toast } from '@/hooks/use-toast';
 import { Card, CardDescription, CardHeader } from '@/components/ui/card';
 import {
   isPresetSessionConflictError,
@@ -51,6 +53,10 @@ import {
   isWorkoutPlaybackComplete,
   loadWorkoutPlaybackDraftFromStorage,
   removeWorkoutSetFromExercise,
+  appendExerciseToWorkoutDraft,
+  removeExerciseFromWorkoutDraft,
+  moveExerciseInWorkoutDraft,
+  insertExerciseIntoWorkoutDraft,
   saveWorkoutPlaybackDraftToStorage,
   setWorkoutPlaybackPointer,
   setWorkoutPlaybackRestTimer,
@@ -871,6 +877,63 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
     [replaceExerciseIndex, updateDraft]
   );
 
+  const [isAddExerciseOpen, setIsAddExerciseOpen] = useState(false);
+
+  const handleAddExercise = useCallback(
+    (exercise?: Exercise) => {
+      if (exercise) {
+        updateDraft((currentDraft) =>
+          appendExerciseToWorkoutDraft(currentDraft, exercise)
+        );
+      }
+      setIsAddExerciseOpen(false);
+    },
+    [updateDraft]
+  );
+
+  const handleMoveExercise = useCallback(
+    (exerciseIndex: number, direction: -1 | 1) => {
+      updateDraft((currentDraft) =>
+        moveExerciseInWorkoutDraft(currentDraft, exerciseIndex, direction)
+      );
+    },
+    [updateDraft]
+  );
+
+  const handleRemoveExercise = useCallback(
+    (exerciseIndex: number) => {
+      const removed = draftRef.current?.exercises[exerciseIndex];
+      if (!removed) return;
+      updateDraft((currentDraft) =>
+        removeExerciseFromWorkoutDraft(currentDraft, exerciseIndex)
+      );
+      toast({
+        description: t(
+          'exercise.workoutPlaybackPage.exerciseRemoved',
+          '{{name}} removed',
+          { name: removed.exercise_name }
+        ),
+        action: (
+          <ToastAction
+            altText={t('common.undo', 'Undo')}
+            onClick={() =>
+              updateDraft((currentDraft) =>
+                insertExerciseIntoWorkoutDraft(
+                  currentDraft,
+                  exerciseIndex,
+                  removed
+                )
+              )
+            }
+          >
+            {t('common.undo', 'Undo')}
+          </ToastAction>
+        ),
+      });
+    },
+    [updateDraft, t]
+  );
+
   const handleUseBackupExercise = useCallback(
     async (exerciseIndex: number) => {
       const backupId =
@@ -1222,6 +1285,9 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
     exerciseName: exercise.exercise_name,
   }));
 
+  const isStandardFormat =
+    !draft.workout_format || draft.workout_format === 'standard';
+
   return (
     <div className="mx-auto w-full max-w-5xl space-y-4">
       <WorkoutPlaybackSummary
@@ -1286,9 +1352,36 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
         onAddDropSets={handleAddDropSets}
         onReplaceExercise={setReplaceExerciseIndex}
         onUseBackupExercise={(index) => void handleUseBackupExercise(index)}
+        onMoveExercise={isStandardFormat ? handleMoveExercise : undefined}
+        onRemoveExercise={isStandardFormat ? handleRemoveExercise : undefined}
         onAdaptiveDeclined={handleAdaptiveDeclined}
         weightUnit={weightUnit}
       />
+
+      {isStandardFormat && (
+        <Button
+          type="button"
+          variant="outline"
+          className="w-full gap-2"
+          onClick={() => setIsAddExerciseOpen(true)}
+        >
+          <Plus className="h-4 w-4" />
+          {t('exercise.workoutPlaybackPage.addExercise', 'Add exercise')}
+        </Button>
+      )}
+
+      {isAddExerciseOpen && (
+        <Suspense fallback={null}>
+          <AddExerciseDialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setIsAddExerciseOpen(false);
+            }}
+            onExerciseAdded={handleAddExercise}
+            mode="preset"
+          />
+        </Suspense>
+      )}
 
       {replaceExerciseIndex !== null && (
         <Suspense fallback={null}>

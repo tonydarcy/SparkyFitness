@@ -26,6 +26,10 @@ import {
   setWorkoutPlaybackPointer,
   toggleWorkoutSetCompletion,
   updateWorkoutSetAtPointer,
+  appendExerciseToWorkoutDraft,
+  removeExerciseFromWorkoutDraft,
+  moveExerciseInWorkoutDraft,
+  insertExerciseIntoWorkoutDraft,
 } from '@/utils/workoutPlayback';
 
 const createPresetFixture = (): WorkoutPreset =>
@@ -990,5 +994,59 @@ describe('#1995 phase 1 resume lifecycle', () => {
     expect((update.exercises as unknown as { id?: string }[])[0]!.id).toBe(
       'entry-1'
     );
+  });
+});
+
+describe('editing the exercise list mid-workout', () => {
+  const start = () =>
+    createWorkoutPlaybackDraftFromPreset(createPresetFixture(), '2026-04-27');
+
+  it('moves the active exercise along when exercises are reordered', () => {
+    const draft = setWorkoutPlaybackPointer(start(), {
+      exerciseIndex: 1,
+      setIndex: 0,
+    });
+    const moved = moveExerciseInWorkoutDraft(draft, 1, -1);
+    expect(moved.exercises.map((e) => e.exercise_id)).toEqual([
+      'exercise-2',
+      'exercise-1',
+    ]);
+    expect(moved.active_exercise_index).toBe(0);
+    expect(moveExerciseInWorkoutDraft(moved, 0, -1)).toBe(moved);
+  });
+
+  it('removes an exercise, keeps the last one, and undoes the removal', () => {
+    const draft = start();
+    const removed = draft.exercises[0];
+    if (!removed) throw new Error('fixture has no exercise');
+    const after = removeExerciseFromWorkoutDraft(draft, 0);
+    expect(after.exercises.map((e) => e.exercise_id)).toEqual(['exercise-2']);
+    expect(after.active_exercise_index).toBe(0);
+    expect(removeExerciseFromWorkoutDraft(after, 0)).toBe(after);
+
+    const undone = insertExerciseIntoWorkoutDraft(after, 0, removed);
+    expect(undone.exercises.map((e) => e.exercise_id)).toEqual([
+      'exercise-1',
+      'exercise-2',
+    ]);
+  });
+
+  it('adds an exercise and moves on to it once everything is done', () => {
+    let draft = start();
+    draft = {
+      ...draft,
+      exercises: draft.exercises.map((e) => ({
+        ...e,
+        sets: e.sets.map((set) => ({ ...set, completed: true })),
+      })),
+    };
+    const added = appendExerciseToWorkoutDraft(draft, {
+      id: 'exercise-3',
+      name: 'Plank',
+      category: 'strength',
+    } as Exercise);
+    expect(added.exercises).toHaveLength(3);
+    expect(added.exercises[2]?.exercise_id).toBe('exercise-3');
+    expect(added.active_exercise_index).toBe(2);
   });
 });

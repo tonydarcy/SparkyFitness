@@ -1755,7 +1755,12 @@
       "replaceExerciseNamed": "Replace {{name}}",
       "sets": "{{completedSets}}/{{totalSets}} sets",
       "useBackup": "Taken? Use {{name}}",
-      "backupExercise": "the backup"
+      "backupExercise": "the backup",
+      "addExercise": "Add exercise",
+      "exerciseRemoved": "{{name}} removed",
+      "moveExerciseUp": "Move {{name}} up",
+      "moveExerciseDown": "Move {{name}} down",
+      "removeExerciseNamed": "Remove {{name}} from this workout"
     },
     "workoutFinishSummary": {
       "title": "Workout complete",
@@ -4265,7 +4270,8 @@
     "previousDay": "Previous Day",
     "nextDay": "Next Day",
     "average": "Avg",
-    "range": "Range"
+    "range": "Range",
+    "undo": "Undo"
   },
   "diary": {
     "nutritionSummary": "Nutrition Summary",
