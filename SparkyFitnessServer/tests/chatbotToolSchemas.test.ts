@@ -1,6 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { readdirSync } from 'node:fs';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { zodSchema } from 'ai';
-import type { z } from 'zod';
+import { z } from 'zod';
+import {
+  DAY_TIMEZONE_NOTE,
+  dateSchema,
+  optionalDateSchema,
+  withDayNote,
+} from '../ai/tools/schemas/common.js';
 import { manageFoodInput, manageFoodSchema } from '../ai/tools/schemas/food.js';
 import {
   manageExerciseInput,
@@ -62,6 +69,64 @@ function toJson(schema: z.ZodType): JsonSchemaObject {
   return zodSchema(schema).jsonSchema as JsonSchemaObject;
 }
 
+describe('update_existing_entries in the published food schema', () => {
+  it('stays a boolean with its description', () => {
+    const prop = toJson(manageFoodInput).properties?.update_existing_entries as
+      { type?: string; description?: string } | undefined;
+    expect(prop?.type).toBe('boolean');
+    expect(prop?.description).toContain('existing diary entries');
+  });
+});
+
+describe('update_existing_entries through the published food schema', () => {
+  const parseFlag = (value: unknown) =>
+    manageFoodInput.safeParse({
+      action: 'update_food_variant',
+      update_existing_entries: value,
+    });
+
+  it.each([
+    [true, true],
+    [false, false],
+    ['true', true],
+    ['TRUE', true],
+    ['false', false],
+    [' false ', false],
+    ['1', true],
+    ['0', false],
+    [1, true],
+    [0, false],
+    [null, undefined],
+    ['', undefined],
+    ['  ', undefined],
+  ])('reads %j as %j', (value, expected) => {
+    const result = parseFlag(value);
+    expect(result.success).toBe(true);
+    expect(result.data?.update_existing_entries).toBe(expected);
+  });
+
+  it.each(['yes please', 2, 'on'])('rejects %j', (value) => {
+    expect(parseFlag(value).success).toBe(false);
+  });
+
+  it.each([null, '', undefined])(
+    'leaves entries alone for %j after the strict parse',
+    (value) => {
+      const result = manageFoodSchema.safeParse({
+        action: 'update_food_variant',
+        food_id: '00000000-0000-4000-8000-000000000001',
+        update_existing_entries: value,
+      });
+      expect(result.success).toBe(true);
+      expect(
+        result.success && 'update_existing_entries' in result.data
+          ? result.data.update_existing_entries
+          : 'missing'
+      ).toBe(false);
+    }
+  );
+});
+
 describe('published (flat) chatbot tool schemas', () => {
   const flatCases: Array<{
     name: string;
@@ -82,6 +147,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'serving_size',
         'serving_unit',
         'brand',
+        'new_name',
         'barcode',
         'quantity',
         'unit',
@@ -90,6 +156,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'entry_date',
         'entry_time',
         'is_quick_food',
+        'estimate_confidence',
         'meal_id',
         'meal_name',
         'search_type',
@@ -143,6 +210,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'update_entry',
         'set_food_notes',
         'set_food_barcode',
+        'update_food',
         'update_food_variant',
         'copy_from_yesterday',
         'save_as_meal_template',
@@ -498,6 +566,100 @@ describe('published (flat) chatbot tool schemas', () => {
     expect(properties.quantity?.description).toContain(
       'serving_size/serving_unit'
     );
+  });
+});
+
+describe('shared date params', () => {
+  it('say which timezone days and "today" use', () => {
+    const note =
+      'profile timezone (UTC if none is set), so "today" resolves there.';
+    const dateJson = toJson(z.object({ d: dateSchema, o: optionalDateSchema }));
+
+    expect(dateJson.properties?.d?.description).toContain(note);
+    expect(dateJson.properties?.o?.description).toContain(note);
+  });
+
+  it('keep the note when a call site re-describes the shared schema', () => {
+    const json = toJson(
+      z.object({ d: dateSchema.describe(withDayNote('Date to log for')) })
+    );
+
+    expect(json.properties?.d?.description).toMatch(
+      /^Date to log for\. Days are calendar days in the active account's profile timezone/
+    );
+    expect(
+      toJson(manageFoodInput).properties?.entry_date?.description
+    ).toContain('profile timezone');
+  });
+});
+
+describe('date params in the flat tool inputs', () => {
+  // Every date, entry_date and *_date param carries the note. Symptom from/to
+  // are not resolved as day keywords, so they must not (tested below).
+  const modules: Record<string, Record<string, unknown>> = {};
+  beforeAll(async () => {
+    const dir = new URL('../ai/tools/schemas/', import.meta.url);
+    for (const file of readdirSync(dir).filter((f) => f.endsWith('.ts'))) {
+      modules[file] = await import(`../ai/tools/schemas/${file}`);
+    }
+  });
+
+  const collect = () =>
+    Object.entries(modules).flatMap(([file, exports]) =>
+      Object.entries(exports)
+        .filter(
+          ([name, value]) =>
+            /Input$/.test(name) &&
+            typeof value === 'object' &&
+            value !== null &&
+            'safeParse' in value
+        )
+        .map(([name, value]) => ({
+          key: `${file}:${name}`,
+          schema: value as z.ZodType,
+        }))
+    );
+
+  it('finds the flat inputs', () => {
+    expect(collect().length).toBeGreaterThan(20);
+  });
+
+  it('mention the timezone note on every date, entry_date and *_date param', () => {
+    const missing: string[] = [];
+    for (const { key, schema } of collect()) {
+      for (const [prop, def] of Object.entries(
+        toJson(schema).properties ?? {}
+      )) {
+        if (!/^(date|entry_date|.+_date)$/.test(prop)) continue;
+        if (!def.description?.includes(DAY_TIMEZONE_NOTE)) {
+          missing.push(`${key}.${prop}`);
+        }
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  // Symptom from/to are not run through the day-keyword resolver, so they
+  // must not promise that "today" works.
+  it('keeps the timezone note off symptom from/to', () => {
+    const symptoms = collect().find((c) =>
+      c.key.endsWith(':manageSymptomsInput')
+    );
+    expect(symptoms).toBeDefined();
+    const props = toJson(symptoms!.schema).properties ?? {};
+    expect(props.from).toBeDefined();
+    expect(props.to).toBeDefined();
+    expect(props.from?.description ?? '').not.toContain(DAY_TIMEZONE_NOTE);
+    expect(props.to?.description ?? '').not.toContain(DAY_TIMEZONE_NOTE);
+  });
+
+  it('still accept "yesterday" and reject malformed days', () => {
+    const schema = optionalDateSchema;
+    expect(schema.safeParse('yesterday').success).toBe(true);
+    expect(schema.safeParse('2026-11-25').success).toBe(true);
+    expect(schema.safeParse(undefined).success).toBe(true);
+    expect(schema.safeParse('25.11.2026').success).toBe(false);
+    expect(dateSchema.safeParse('next week').success).toBe(false);
   });
 });
 

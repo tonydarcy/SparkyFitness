@@ -178,6 +178,8 @@ const SOURCE_DISPLAY_NAMES: Record<string, string> = {
   fitbit: 'Fitbit',
   withings: 'Withings',
   coros_mcp: 'COROS',
+  zeppbridge: 'Zepp',
+  zepp: 'Zepp',
 };
 
 /**

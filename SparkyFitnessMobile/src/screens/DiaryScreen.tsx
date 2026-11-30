@@ -119,10 +119,8 @@ import {
   makeDefaultStartSet,
 } from '../utils/workoutSession';
 import type { LiveExerciseConfig } from '../utils/workoutSession';
-import {
-  setNativeHeaderDatePickerOptions,
-  type NativeHeaderDatePickerNavigation,
-} from '../utils/nativeHeaderDatePicker';
+import { setNativeHeaderDatePickerOptions } from '../utils/nativeHeaderDatePicker';
+import type { NativeHeaderNavigation } from '../utils/nativeHeaderItems';
 
 type DiaryScreenProps = CompositeScreenProps<
   BottomTabScreenProps<TabParamList, 'Diary'>,
@@ -247,7 +245,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
           : nativeHeaderActionColor;
 
     setNativeHeaderDatePickerOptions(
-      navigation as unknown as NativeHeaderDatePickerNavigation,
+      navigation as unknown as NativeHeaderNavigation,
       {
         selectedDate,
         onPreviousDate: goToPreviousDay,

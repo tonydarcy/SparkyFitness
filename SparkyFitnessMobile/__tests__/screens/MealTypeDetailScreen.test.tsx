@@ -353,6 +353,7 @@ describe('MealTypeDetailScreen', () => {
     expect(mockNavigation.navigate).toHaveBeenCalledWith('FoodSearch', {
       date: '2026-01-01',
       mealTypeId: 'custom-pw',
+      returnRoute: 'MealTypeDetail',
     });
   });
 
@@ -366,6 +367,7 @@ describe('MealTypeDetailScreen', () => {
     expect(mockNavigation.navigate).toHaveBeenCalledWith('FoodSearch', {
       date: '2026-01-01',
       mealTypeId: undefined,
+      returnRoute: 'MealTypeDetail',
     });
   });
 
