@@ -1086,6 +1086,17 @@ describe('workout player undo, rest nudges and volume', () => {
     expect(restored.exercises[0]?.sets.map((s) => s.set_number)).toEqual([
       1, 2,
     ]);
+    // The active set moves back down with the restored set.
+    const onSecond = setWorkoutPlaybackPointer(draft, {
+      exerciseIndex: 0,
+      setIndex: 1,
+    });
+    const removedFirst = removeWorkoutSetFromExercise(onSecond, pointer);
+    expect(removedFirst.active_set_index).toBe(0);
+    expect(
+      restoreRemovedWorkoutSet(removedFirst, pointer, 'exercise-1', removed)
+        .active_set_index
+    ).toBe(1);
     // A different exercise at that index is left alone.
     expect(
       restoreRemovedWorkoutSet(after, pointer, 'exercise-2', removed)
@@ -1117,6 +1128,10 @@ describe('workout player undo, rest nudges and volume', () => {
       { remaining_seconds: 35, target_end_timestamp_ms: null }
     );
     expect(adjustWorkoutPlaybackRest(base, 15, now)).toBe(base);
+    // A paused rest taken down to nothing ends.
+    expect(adjustWorkoutPlaybackRest(paused, -30, now).rest_timer.state).toBe(
+      'idle'
+    );
   });
 
   it('shows volume in the lifter unit', () => {

@@ -330,7 +330,7 @@ describe('WorkoutPlaybackPage', () => {
       screen.getAllByRole('button', { name: 'Pause' }).length
     ).toBeGreaterThan(0);
     expect(screen.getByLabelText('Pause')).toBeInTheDocument();
-    expect(screen.getByText('640')).toBeInTheDocument();
+    expect(screen.getByText('640 kg')).toBeInTheDocument();
   });
 
   it('allows editing set values and adding/removing sets', () => {

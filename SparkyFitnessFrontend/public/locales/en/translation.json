@@ -2036,7 +2036,8 @@
     "logFirstExercise": "Log an exercise",
     "totalDuration": "Duration",
     "unfinishedWorkout": "Unfinished workout: {{name}}",
-    "resumeWorkout": "Resume"
+    "resumeWorkout": "Resume",
+    "confirmDiscardWorkout": "Discard workout?"
   },
   "foodSearchDialog": {
     "title": "Search and Add Food",

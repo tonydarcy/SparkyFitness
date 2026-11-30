@@ -107,6 +107,7 @@ const ExerciseCard = ({
   // An unfinished workout left in this browser for this person and day
   // (stored per person, so a shared browser never shows someone else's).
   const [draftCheck, setDraftCheck] = useState(0);
+  const [confirmDiscardDraft, setConfirmDiscardDraft] = useState(false);
   const unfinishedWorkout = useMemo(
     () =>
       canLinkWorkouts && activeUserId && draftCheck >= 0
@@ -796,16 +797,24 @@ const ExerciseCard = ({
             <div className="flex gap-2">
               <Button
                 size="sm"
-                variant="outline"
+                variant={confirmDiscardDraft ? 'destructive' : 'outline'}
                 onClick={() => {
+                  // First click asks; the second one discards.
+                  if (!confirmDiscardDraft) {
+                    setConfirmDiscardDraft(true);
+                    return;
+                  }
                   clearWorkoutPlaybackDraftFromStorage(
                     activeUserId,
                     selectedDate
                   );
+                  setConfirmDiscardDraft(false);
                   setDraftCheck((n) => n + 1);
                 }}
               >
-                {t('exercise.workoutPlaybackDialog.discard', 'Discard')}
+                {confirmDiscardDraft
+                  ? t('exerciseCard.confirmDiscardWorkout', 'Discard workout?')
+                  : t('exercise.workoutPlaybackDialog.discard', 'Discard')}
               </Button>
               <Button
                 size="sm"

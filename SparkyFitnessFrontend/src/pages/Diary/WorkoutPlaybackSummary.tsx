@@ -5,8 +5,6 @@ import {
   Pause,
   Play,
   SkipForward,
-  Minus,
-  Plus,
   X,
   AlertTriangle,
 } from 'lucide-react';
@@ -164,7 +162,7 @@ const WorkoutPlaybackSummary = ({
                   : restRemaining}
               </span>
               {isRestActive && (
-                <div className="mt-1 flex items-center gap-0.5">
+                <div className="mt-1 flex flex-wrap items-center justify-center gap-0.5">
                   <Button
                     type="button"
                     variant="ghost"
@@ -186,28 +184,28 @@ const WorkoutPlaybackSummary = ({
                   <Button
                     type="button"
                     variant="ghost"
-                    size="icon"
-                    className="h-5 w-5"
+                    size="sm"
+                    className="h-6 px-1.5 text-[11px] tabular-nums"
                     aria-label={t(
                       'exercise.workoutPlaybackPage.restMinus15',
                       'Take 15 seconds off the rest'
                     )}
                     onClick={() => onAdjustRest(-15)}
                   >
-                    <Minus className="h-3 w-3" />
+                    −15s
                   </Button>
                   <Button
                     type="button"
                     variant="ghost"
-                    size="icon"
-                    className="h-5 w-5"
+                    size="sm"
+                    className="h-6 px-1.5 text-[11px] tabular-nums"
                     aria-label={t(
                       'exercise.workoutPlaybackPage.restPlus15',
                       'Add 15 seconds to the rest'
                     )}
                     onClick={() => onAdjustRest(15)}
                   >
-                    <Plus className="h-3 w-3" />
+                    +15s
                   </Button>
                   <Button
                     type="button"
