@@ -472,7 +472,19 @@
       "nextUpSet": "Next up: {{exerciseName}} — set {{setNumber}}/{{setCount}}",
       "next": "Next",
       "nextUp": "Next Up",
-      "doneNext": "Done, start next set"
+      "doneNext": "Done, start next set",
+      "completeSet": "Complete set",
+      "resumeRest": "Resume rest",
+      "endWorkoutTitle": "End workout?",
+      "setsLogged_one": "You have {{count}} completed set logged.",
+      "setsLogged_other": "You have {{count}} completed sets logged.",
+      "keepGoing": "Keep Going",
+      "discardWorkout": "Discard Workout",
+      "finishAndSave": "Finish & Save",
+      "noSetsLogged": "No sets have been logged yet.",
+      "closeWorkoutTitle": "Close workout?",
+      "closeKeepsDiary": "The workout stays in your diary.",
+      "close": "Close"
     },
     "header": {
       "addExercise": "Add exercise",

@@ -987,7 +987,11 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
 
   const durationSheetRef = useRef<WorkoutDurationSheetRef>(null);
   const openMenuRef = useRef<(() => void) | null>(null);
-  const { handleConfirmEnd, handleDurationSave } = useActiveWorkoutFinish({
+  const {
+    handleConfirmEnd,
+    handleDurationSave,
+    maybeAdjustDurationThenFinish,
+  } = useActiveWorkoutFinish({
     navigation,
     session,
     completedSetIds,
@@ -995,6 +999,27 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     durationSheetRef,
     safeGoBack,
   });
+
+  // The workout bar's Finish arrives as a one-shot nonce so the finish flow
+  // (duration check, preset update offer, summary) runs once per tap.
+  const finishNonce = route.params?.finishNonce;
+  const finishConfirmed = route.params?.finishConfirmed === true;
+  const handledFinishNonceRef = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (finishNonce == null || handledFinishNonceRef.current === finishNonce)
+      return;
+    if (session == null) return;
+    handledFinishNonceRef.current = finishNonce;
+    // The bar's own "End workout?" already asked, so go straight on.
+    if (finishConfirmed) maybeAdjustDurationThenFinish();
+    else handleConfirmEnd();
+  }, [
+    finishNonce,
+    finishConfirmed,
+    session,
+    handleConfirmEnd,
+    maybeAdjustDurationThenFinish,
+  ]);
 
   // Everything handed to a memoized child below is kept stable here, so a
   // screen render that changes nothing for that child (a cell gaining focus,

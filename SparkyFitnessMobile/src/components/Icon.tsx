@@ -117,6 +117,7 @@ const ICON_MAP = {
 
   // Exercise
   timer: { sf: 'timer', ion: 'timer-outline' },
+  flag: { sf: 'flag.fill', ion: 'flag' },
   clock: { sf: 'clock', ion: 'time-outline' },
   history: { sf: 'clock.arrow.circlepath', ion: 'time-outline' },
   trophy: { sf: 'trophy.fill', ion: 'trophy' },

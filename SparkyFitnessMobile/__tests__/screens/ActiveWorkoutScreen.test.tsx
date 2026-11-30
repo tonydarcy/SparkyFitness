@@ -1254,6 +1254,52 @@ describe('ActiveWorkoutScreen finish flow with a failing flush', () => {
     jest.useRealTimers();
   });
 
+  it('opens the finish flow once when the workout bar sends a finish nonce', () => {
+    const finishRoute = { ...route, params: { finishNonce: 42 } };
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const screen = render(
+      <SafeAreaProvider initialMetrics={{ insets, frame }}>
+        <QueryClientProvider client={queryClient}>
+          <ActiveWorkoutScreen navigation={navigation} route={finishRoute} />
+        </QueryClientProvider>
+      </SafeAreaProvider>
+    );
+
+    expect(lastAlertTitle()).toBe('End workout?');
+    const calls = alertSpy.mock.calls.length;
+    screen.rerender(
+      <SafeAreaProvider initialMetrics={{ insets, frame }}>
+        <QueryClientProvider client={queryClient}>
+          <ActiveWorkoutScreen navigation={navigation} route={finishRoute} />
+        </QueryClientProvider>
+      </SafeAreaProvider>
+    );
+    expect(alertSpy.mock.calls.length).toBe(calls);
+  });
+
+  it('skips the second "End workout?" when the bar already asked', () => {
+    const finishRoute = {
+      ...route,
+      params: { finishNonce: 43, finishConfirmed: true },
+    };
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <SafeAreaProvider initialMetrics={{ insets, frame }}>
+        <QueryClientProvider client={queryClient}>
+          <ActiveWorkoutScreen navigation={navigation} route={finishRoute} />
+        </QueryClientProvider>
+      </SafeAreaProvider>
+    );
+
+    expect(
+      alertSpy.mock.calls.some(([title]) => title === 'End workout?')
+    ).toBe(false);
+  });
+
   async function endWorkoutIntoFailedSaveAlert(
     getByText: (text: string) => unknown
   ) {
