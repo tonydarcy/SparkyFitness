@@ -2263,11 +2263,17 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
       startManualRest: (seconds) => {
         const state = get();
         if (state.rest.state !== 'ready' || state.activeSetId == null) return;
+        // A set with no rest of its own (0) still gets a real timer when the
+        // rest is started by hand: fall back to the default length.
+        const stepRest = state.steps.find(
+          (s) => s.setId === state.activeSetId
+        )?.restSec;
         const rest = startRestForStep(
           state.steps,
           state.activeSetId,
           state.session,
-          seconds
+          seconds ??
+            (stepRest != null && stepRest > 0 ? stepRest : getDefaultRestSec())
         );
         set({ rest });
       },

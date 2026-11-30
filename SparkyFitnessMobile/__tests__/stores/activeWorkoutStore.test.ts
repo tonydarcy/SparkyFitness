@@ -1928,6 +1928,20 @@ describe('activeWorkoutStore', () => {
       );
     });
 
+    it("uses the set's rest when no length is given", () => {
+      useActiveWorkoutStore.getState().startManualRest();
+      expect(useActiveWorkoutStore.getState().rest.durationSec).toBe(60);
+    });
+
+    it('falls back to the default rest for a set with no rest of its own', () => {
+      const session = makeSession();
+      session.exercises[0].sets[0].rest_time = 0;
+      useActiveWorkoutStore.getState().startWorkout(session);
+      useAppPreferencesStore.getState().setDefaultRestSec(75);
+      useActiveWorkoutStore.getState().startManualRest();
+      expect(useActiveWorkoutStore.getState().rest.durationSec).toBe(75);
+    });
+
     it('does nothing while a rest already exists', () => {
       useActiveWorkoutStore.getState().startManualRest(90);
       const before = useActiveWorkoutStore.getState().rest;

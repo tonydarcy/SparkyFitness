@@ -158,7 +158,8 @@ function ActiveWorkoutRestBar({
           <Pressable
             onPress={onStartRest}
             onLongPress={onPickRestDuration}
-            hitSlop={HIT_SLOP}
+            // No slop on the right: Complete Set sits 8 px away.
+            hitSlop={{ ...HIT_SLOP, right: 0 }}
             accessibilityRole="button"
             accessibilityLabel={t('activeWorkout.rest.startRest', {
               defaultValue: 'Start rest timer',

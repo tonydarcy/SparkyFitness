@@ -430,7 +430,8 @@ function ActiveWorkoutHeader({
         {!buttonsInStrip && onEndWorkout && (
           <Pressable
             onPress={onEndWorkout}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            // No slop on the right: the menu button sits 8 px away.
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 0 }}
             accessibilityRole="button"
             accessibilityLabel={t('activeWorkout.header.finishWorkout', {
               defaultValue: 'Finish workout',
