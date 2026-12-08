@@ -8,6 +8,7 @@ import DateTimePicker from 'react-native-ui-datepicker';
 import { dayToPickerDate } from '@workspace/shared';
 import { getTodayDate, addDays } from '../../src/utils/dateUtils';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 
 jest.mock('../../src/hooks/useMealTypes', () => ({
   useMealTypes: jest.fn(),
@@ -67,10 +68,17 @@ describe('CopyMealSheet', () => {
       ref.current?.present(getTodayDate(), 'breakfast-id', 'Breakfast')
     );
 
-    expect(screen.getByText('Kopiuj posiłek: Śniadanie')).toBeTruthy();
-    expect(screen.getByText('Data docelowa')).toBeTruthy();
-    expect(screen.getByText('Posiłek docelowy')).toBeTruthy();
-    expect(screen.getByText('Kopiuj')).toBeTruthy();
+    const plBreakfastTitle = catalogText('pl', 'copyMeal.title', {
+      meal: catalogText('pl', 'mealTypes.breakfast'),
+    });
+    expect(screen.getByText(plBreakfastTitle)).toBeTruthy();
+    expect(
+      screen.getByText(catalogText('pl', 'copyMeal.targetDate'))
+    ).toBeTruthy();
+    expect(
+      screen.getByText(catalogText('pl', 'copyMeal.targetMeal'))
+    ).toBeTruthy();
+    expect(screen.getByText(catalogText('pl', 'copyMeal.copy'))).toBeTruthy();
 
     await act(async () => {
       await i18n.changeLanguage('en');
@@ -83,8 +91,8 @@ describe('CopyMealSheet', () => {
     await act(async () => {
       await i18n.changeLanguage('pl');
     });
-    expect(screen.getByText('Kopiuj posiłek: Śniadanie')).toBeTruthy();
-    expect(screen.getByText('Kopiuj')).toBeTruthy();
+    expect(screen.getByText(plBreakfastTitle)).toBeTruthy();
+    expect(screen.getByText(catalogText('pl', 'copyMeal.copy'))).toBeTruthy();
   });
 
   it('keeps custom meal types literal and preserves the copy payload and disabled same slot', () => {

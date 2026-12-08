@@ -14,6 +14,7 @@ import {
   type AdaptiveReason,
   type CreatePresetSessionRequest,
   type ExerciseModality,
+  type PresetExerciseMachine,
   type PresetSessionResponse,
   type UpdatePresetSessionRequest,
   type WorkoutFormat,
@@ -53,6 +54,8 @@ export interface WorkoutPlaybackExerciseDraft {
    */
   entry_id?: string;
   modality?: ExerciseModality;
+  /** Gym machine from the preset (#3990), shown under the exercise name. */
+  machine?: PresetExerciseMachine | null;
   image_url?: string;
   /** All of the exercise's library images, for the full-screen viewer. */
   images?: string[];
@@ -88,6 +91,11 @@ export interface WorkoutPlaybackExerciseDraft {
   backup_exercise_name?: string | null;
   /** Within-session per-set ramp, kg (negative ramps down). Null = off. */
   ramp_increment?: number | null;
+  /** Failure handling and AMRAP bonus (#3834). Null = off / default. */
+  failures_allowed?: number | null;
+  deload_percent?: number | null;
+  amrap_bonus_reps?: number | null;
+  amrap_bonus_multiplier?: number | null;
   /**
    * The first working set's weight when the ramp was applied (kg). Sets added
    * later continue the ramp from it, never from a weight typed today.
@@ -221,6 +229,11 @@ const DEFAULT_REST_TIMER: WorkoutPlaybackRestTimer = {
   remaining_seconds: DEFAULT_REST_SECONDS,
   target_end_timestamp_ms: null,
 };
+
+/** A nullable numeric preset column (pg numerics may arrive as strings). */
+function optionalNumber(value: number | string | null | undefined) {
+  return value != null ? Number(value) : null;
+}
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -473,6 +486,7 @@ export function createWorkoutPlaybackDraftFromPreset(
           exercise.exercise_name ||
           exercise.exercise?.name ||
           `Exercise ${exerciseIndex + 1}`,
+        machine: exercise.machine ?? null,
         image_url:
           firstExerciseImage(exercise.image_url) ??
           firstExerciseImage(exercise.exercise?.images),
@@ -534,6 +548,10 @@ export function createWorkoutPlaybackDraftFromPreset(
           exercise.ramp_increment != null
             ? Number(exercise.ramp_increment)
             : null,
+        failures_allowed: optionalNumber(exercise.failures_allowed),
+        deload_percent: optionalNumber(exercise.deload_percent),
+        amrap_bonus_reps: optionalNumber(exercise.amrap_bonus_reps),
+        amrap_bonus_multiplier: optionalNumber(exercise.amrap_bonus_multiplier),
         sets: (() => {
           let baseSets = exercise.sets;
           if (baseSets.length > 0) {

@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 import {
+  adaptiveTdeeRangeQueryKeyRoot,
   adaptiveTdeeRootQueryKey,
   glucoseContextQueryKeyRoot,
   dailySummaryQueryKey,
@@ -9,6 +10,7 @@ import {
   fastingRootQueryKey,
   foodEntriesRangeRootQueryKey,
   foodsQueryKey,
+  foodVariantsQueryKey,
   waterIntakeLogQueryKey,
 } from './queryKeys';
 import { invalidateIntakeKinetics } from './invalidateIntakeKinetics';
@@ -20,6 +22,9 @@ export function invalidateFoodCache(
   void queryClient.invalidateQueries({ queryKey: glucoseContextQueryKeyRoot });
   // Logged intake feeds the expenditure estimate and the average balance.
   void queryClient.invalidateQueries({ queryKey: adaptiveTdeeRootQueryKey });
+  void queryClient.invalidateQueries({
+    queryKey: adaptiveTdeeRangeQueryKeyRoot,
+  });
   if (entryDate) {
     void queryClient.invalidateQueries({
       queryKey: familyCopySourceQueryKey(entryDate),
@@ -62,4 +67,27 @@ export function invalidateFoodCache(
     queryKey: foodEntriesRangeRootQueryKey,
     refetchType: 'all',
   });
+}
+
+/** Refreshes everything that shows a library food after the food itself changed. */
+export function invalidateFoodCaches(
+  queryClient: QueryClient,
+  foodId: string
+): void {
+  for (const queryKey of [
+    foodVariantsQueryKey(foodId),
+    foodsQueryKey,
+    ['foodsLibrary'],
+    ['foodSearch'],
+    ['foodDetail', foodId],
+    ['favorites'],
+    ['meals'],
+    ['mealDetail'],
+    ['mealPlans'],
+    ['mealPlanTemplate'],
+    ['dailySummary'],
+    ['foodEntryMealDetail'],
+  ]) {
+    void queryClient.invalidateQueries({ queryKey, refetchType: 'all' });
+  }
 }

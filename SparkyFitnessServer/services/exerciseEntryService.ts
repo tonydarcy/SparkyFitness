@@ -17,6 +17,7 @@ import {
   type HeartRateSampleRequest,
   type SetExerciseEntryDistanceRequest,
   type SetExerciseEntryEffortRequest,
+  type SetExerciseEntryVo2EstimateRequest,
 } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
@@ -241,8 +242,8 @@ async function importExerciseEntriesFromCsv(
               {
                 exercise_id: exercise.id,
                 image_url: null,
-                sets: setsWithConvertedWeight.map((set) => ({
-                  set_number: set.set_number,
+                sets: setsWithConvertedWeight.map((set, index) => ({
+                  set_number: set.set_number ?? index + 1,
                   set_type: set.set_type,
                   reps: set.reps,
                   weight: set.weight,
@@ -966,6 +967,40 @@ async function setExerciseEntryEffort(
   }
 }
 
+/**
+ * Leaves one run out of the estimated VO2 max, or puts it back. Owner only: a
+ * delegate gets 404. Only this entry changes. The column is not a telemetry
+ * column, so a later sync or edit of the entry keeps the choice.
+ */
+async function setExerciseEntryVo2Estimate(
+  userId: string,
+  actingUserId: string,
+  exerciseEntryId: string,
+  body: SetExerciseEntryVo2EstimateRequest
+): Promise<void> {
+  const notFound = () =>
+    Object.assign(new Error('Exercise entry not found.'), { status: 404 });
+  // Owner-only: someone acting on the owner's behalf gets the same 404.
+  if (actingUserId !== userId) throw notFound();
+  const ownerId = await exerciseEntryRepository.getExerciseEntryOwnerId(
+    exerciseEntryId,
+    userId
+  );
+  if (!ownerId || ownerId !== userId) throw notFound();
+  const client = await getClient(userId, actingUserId);
+  try {
+    await client.query(
+      `UPDATE exercise_entries
+          SET exclude_from_vo2_estimate = NULLIF($2::boolean, false),
+              updated_at = NOW()
+        WHERE id = $1 AND user_id = $3`,
+      [exerciseEntryId, body.excluded, userId]
+    );
+  } finally {
+    client.release();
+  }
+}
+
 export {
   importExerciseEntriesFromCsv,
   attachWatchTelemetryToExerciseEntry,
@@ -975,6 +1010,7 @@ export {
   getExerciseEntryDistanceSeries,
   setExerciseEntryDistance,
   setExerciseEntryEffort,
+  setExerciseEntryVo2Estimate,
 };
 export default {
   importExerciseEntriesFromCsv,
@@ -985,4 +1021,5 @@ export default {
   getExerciseEntryDistanceSeries,
   setExerciseEntryDistance,
   setExerciseEntryEffort,
+  setExerciseEntryVo2Estimate,
 };

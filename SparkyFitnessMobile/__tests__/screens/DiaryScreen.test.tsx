@@ -1,4 +1,5 @@
 import React from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { RefreshControl } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -8,6 +9,7 @@ import {
   useDailySummary,
   useCustomNutrients,
   useFamilyUsers,
+  useMealTypes,
   useNutrientDisplayPreferences,
   useServerConnection,
 } from '../../src/hooks';
@@ -439,12 +441,21 @@ const configureOnlineData = (
 const insets = { top: 0, bottom: 0, left: 0, right: 0 };
 const frame = { x: 0, y: 0, width: 390, height: 844 };
 
-const renderScreen = () =>
-  render(
+const renderScreen = () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
     <SafeAreaProvider initialMetrics={{ frame, insets }}>
       <DiaryScreen navigation={mockNavigation} route={diaryRoute} />
-    </SafeAreaProvider>
+    </SafeAreaProvider>,
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    }
   );
+};
 
 describe('DiaryScreen custom measurements of a feature turned off', () => {
   const flowEntry = {
@@ -480,6 +491,45 @@ describe('DiaryScreen custom measurements of a feature turned off', () => {
 
   test('leaves it out while cycle is turned off on purpose', () => {
     mockHiddenCategories = new Set(['menstruation_flow']);
+    const { queryByTestId } = renderScreen();
+    expect(queryByTestId('measurements-summary')).toBeNull();
+  });
+});
+
+// #3848: an older check-in saved a manual copy of Garmin's stress series. It is
+// chart data, so the Diary neither shows it nor counts it as a measurement.
+describe('DiaryScreen manual copy of a raw data series', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockHiddenCategories = new Set();
+    useDiaryDateStore.setState({
+      selectedDate: '2024-06-15',
+      lastKnownToday: getTodayDate(),
+    });
+    configureConnection(true);
+    mockUseNativeIOSTabsActive.mockReturnValue(false);
+    configureFamilyUsers([]);
+    configureOnlineData();
+    mockUseCustomMeasurementsByDate.mockReturnValue({
+      data: [
+        {
+          id: 'raw-1',
+          category_id: 'raw',
+          value:
+            '{"{\\"time\\":\\"2024-06-15T08:00:00+00:00\\",\\"stress_level\\":30}"}',
+          entry_date: '2024-06-15',
+          source: 'manual',
+          custom_categories: {
+            name: 'Raw Stress Data',
+            measurement_type: 'JSON',
+          },
+        },
+      ],
+      refetch: refetchCustomMeasurements,
+    } as unknown as ReturnType<typeof useCustomMeasurementsByDate>);
+  });
+
+  test('does not count it as a measurement of the day', () => {
     const { queryByTestId } = renderScreen();
     expect(queryByTestId('measurements-summary')).toBeNull();
   });
@@ -779,6 +829,35 @@ describe('DiaryScreen sleep cards', () => {
       waiting: [],
     });
   });
+
+  test.each([false, true])(
+    'offline meal sections follow food cache availability (%s)',
+    (cached) => {
+      mockUseServerConnection.mockReturnValue({
+        isConnected: false,
+        status: 'unreachable',
+        refetch: jest.fn(),
+      } as unknown as ReturnType<typeof useServerConnection>);
+      mockUseDailySummary.mockReturnValue({
+        summary: undefined,
+        isLoading: false,
+        isError: false,
+        refetch: refetchSummary,
+      } as ReturnType<typeof useDailySummary>);
+      (useMealTypes as jest.Mock).mockReturnValueOnce({
+        mealTypes: [{ id: 'breakfast', name: 'Breakfast', is_visible: true }],
+      });
+      (useOfflineDiaryDay as jest.Mock).mockReturnValueOnce({
+        saved: null,
+        waiting: [],
+        savedFood: cached ? [] : null,
+      });
+
+      const { queryByTestId } = renderScreen();
+      expect(Boolean(queryByTestId('food-summary'))).toBe(cached);
+      expect(Boolean(queryByTestId('status-view'))).toBe(!cached);
+    }
+  );
 
   test('while offline the day shows the food kept on the phone, with no way to change it', () => {
     mockUseServerConnection.mockReturnValue({

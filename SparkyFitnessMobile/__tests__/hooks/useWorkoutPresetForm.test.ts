@@ -103,6 +103,10 @@ describe('presetFormReducer', () => {
       incrementValue: 5,
       equipmentBrand: null,
       rampIncrement: null,
+      failuresAllowed: null,
+      deloadPercent: null,
+      amrapBonusReps: null,
+      amrapBonusMultiplier: null,
       sets: [
         {
           clientId: 's1',

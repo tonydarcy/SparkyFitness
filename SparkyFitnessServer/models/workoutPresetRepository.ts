@@ -8,6 +8,7 @@ import type {
   WorkoutPresetSetRequest,
 } from '@workspace/shared';
 import { assertSetWeightSign } from '../utils/setWeightSign.js';
+import { ValidationError } from '../utils/errors.js';
 import {
   buildSqlSearch,
   buildSqlRelevanceOrder,
@@ -48,6 +49,105 @@ async function assertPresetExerciseSetWeights(
   assertSetWeightSign(sets, result.rows[0]?.modality ?? null);
 }
 
+/**
+ * A preset exercise may only link a machine of the preset's owner. RLS checks
+ * this too; checking first turns a foreign or deleted machine into a 400.
+ */
+async function assertMachinesBelongToUser(
+  client: PoolClient,
+  ownerId: string,
+  machineIds: readonly (string | null | undefined)[]
+) {
+  // UUIDs compare case-insensitively in PostgreSQL; dedupe them the same way.
+  const wanted = [
+    ...new Set(
+      machineIds
+        .filter((id): id is string => Boolean(id))
+        .map((id) => id.toLowerCase())
+    ),
+  ];
+  if (wanted.length === 0) return;
+  const result = await client.query<{ id: string }>(
+    'SELECT id FROM gym_machines WHERE id = ANY($1::uuid[]) AND user_id = $2',
+    [wanted, ownerId]
+  );
+  if (result.rows.length !== wanted.length) {
+    throw new ValidationError('Machine not found.');
+  }
+}
+
+/**
+ * The machine and backup exercise each slot of a preset save ends up with.
+ * The save replaces every exercise row, and callers (older apps or AI tools)
+ * may leave machine_id or backup_exercise_id out, so an omitted field keeps
+ * the link the same exercise had before: the n-th occurrence of an exercise
+ * takes the n-th earlier link of that exercise. null clears the link.
+ */
+async function resolveUpdatedMachineIds(
+  client: PoolClient,
+  presetId: number | string,
+  ownerId: string,
+  exercises: readonly {
+    exercise_id: string;
+    machine_id?: string | null;
+    backup_exercise_id?: string | null;
+  }[]
+): Promise<{
+  machineIds: (string | null)[];
+  backupExerciseIds: (string | null)[];
+}> {
+  const previous = await client.query<{
+    exercise_id: string;
+    machine_id: string | null;
+    backup_exercise_id?: string | null;
+  }>(
+    `SELECT exercise_id, machine_id, backup_exercise_id
+     FROM workout_preset_exercises
+     WHERE workout_preset_id = $1
+     ORDER BY sort_order ASC, id ASC`,
+    [presetId]
+  );
+  const earlierMachines = new Map<string, (string | null)[]>();
+  const earlierBackups = new Map<string, (string | null)[]>();
+  for (const row of previous.rows) {
+    if (!row.exercise_id) continue;
+    const key = String(row.exercise_id).toLowerCase();
+    const machineList = earlierMachines.get(key) ?? [];
+    machineList.push(row.machine_id ? String(row.machine_id) : null);
+    earlierMachines.set(key, machineList);
+    const backupList = earlierBackups.get(key) ?? [];
+    backupList.push(
+      row.backup_exercise_id ? String(row.backup_exercise_id) : null
+    );
+    earlierBackups.set(key, backupList);
+  }
+  const machineIds = exercises.map((exercise) => {
+    const key = String(exercise.exercise_id).toLowerCase();
+    const kept = earlierMachines.get(key)?.shift() ?? null;
+    return exercise.machine_id === undefined ? kept : exercise.machine_id;
+  });
+  const backupExerciseIds = exercises.map((exercise) => {
+    const key = String(exercise.exercise_id).toLowerCase();
+    const kept = earlierBackups.get(key)?.shift() ?? null;
+    const nextBackup =
+      exercise.backup_exercise_id === undefined
+        ? kept
+        : exercise.backup_exercise_id;
+    return backupExerciseIdFor({
+      exercise_id: exercise.exercise_id,
+      backup_exercise_id: nextBackup,
+    });
+  });
+  await assertMachinesBelongToUser(
+    client,
+    ownerId,
+    exercises.map((exercise, index) =>
+      exercise.machine_id === undefined ? null : machineIds[index]
+    )
+  );
+  return { machineIds, backupExerciseIds };
+}
+
 type CreateWorkoutPresetData = Omit<
   WorkoutPresetCreateRequest,
   'exercises' | 'workout_format'
@@ -79,6 +179,11 @@ async function createWorkoutPreset(
       ]
     );
     const newPreset = { ...presetResult.rows[0]!, isNew: true };
+    await assertMachinesBelongToUser(
+      client,
+      presetData.user_id,
+      (presetData.exercises ?? []).map((exercise) => exercise.machine_id)
+    );
     if (presetData.exercises && presetData.exercises.length > 0) {
       for (const exercise of presetData.exercises) {
         const exerciseResult = await client.query<{ id: number }>(
@@ -94,10 +199,15 @@ async function createWorkoutPreset(
             increment_value,
             equipment_brand,
             ramp_increment,
+            failures_allowed,
+            deload_percent,
+            amrap_bonus_reps,
+            amrap_bonus_multiplier,
+            machine_id,
             rep_range_min,
             backup_exercise_id
           )
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING id`,
           [
             newPreset.id,
             exercise.exercise_id,
@@ -110,6 +220,11 @@ async function createWorkoutPreset(
             exercise.increment_value ?? 5.0,
             exercise.equipment_brand ?? null,
             exercise.ramp_increment ?? null,
+            exercise.failures_allowed ?? null,
+            exercise.deload_percent ?? null,
+            exercise.amrap_bonus_reps ?? null,
+            exercise.amrap_bonus_multiplier ?? null,
+            exercise.machine_id ?? null,
             exercise.rep_range_min ?? null,
             backupExerciseIdFor(exercise),
           ]
@@ -198,6 +313,15 @@ async function getWorkoutPresetByName(
                wpe.increment_value,
                wpe.equipment_brand,
                wpe.ramp_increment,
+               wpe.failures_allowed,
+               wpe.deload_percent,
+               wpe.amrap_bonus_reps,
+               wpe.amrap_bonus_multiplier,
+               -- Machine columns go through gym_machines' RLS, so a reader who
+               -- can't see the machine (someone else's public preset) gets nulls.
+               (SELECT gm.id FROM gym_machines gm WHERE gm.id = wpe.machine_id) AS machine_id,
+               (SELECT json_build_object('id', gm.id, 'name', gm.name, 'label', gm.label, 'brand', gm.brand, 'notes', gm.notes)
+                  FROM gym_machines gm WHERE gm.id = wpe.machine_id) AS machine,
                e.name as exercise_name,
                e.category as category,
                e.modality as modality,
@@ -270,6 +394,15 @@ async function getWorkoutPresets(userId: any, page = 1, limit = 10) {
                 wpe.increment_value,
                 wpe.equipment_brand,
                 wpe.ramp_increment,
+                wpe.failures_allowed,
+                wpe.deload_percent,
+                wpe.amrap_bonus_reps,
+                wpe.amrap_bonus_multiplier,
+                -- Machine columns go through gym_machines' RLS, so a reader who
+                -- can't see the machine (someone else's public preset) gets nulls.
+                (SELECT gm.id FROM gym_machines gm WHERE gm.id = wpe.machine_id) AS machine_id,
+                (SELECT json_build_object('id', gm.id, 'name', gm.name, 'label', gm.label, 'brand', gm.brand, 'notes', gm.notes)
+                   FROM gym_machines gm WHERE gm.id = wpe.machine_id) AS machine,
                 e.name as exercise_name,
                 e.category as category,
                 e.modality as modality,
@@ -335,6 +468,15 @@ async function getWorkoutPresetById(
                 wpe.increment_value,
                 wpe.equipment_brand,
                 wpe.ramp_increment,
+                wpe.failures_allowed,
+                wpe.deload_percent,
+                wpe.amrap_bonus_reps,
+                wpe.amrap_bonus_multiplier,
+                -- Machine columns go through gym_machines' RLS, so a reader who
+                -- can't see the machine (someone else's public preset) gets nulls.
+                (SELECT gm.id FROM gym_machines gm WHERE gm.id = wpe.machine_id) AS machine_id,
+                (SELECT json_build_object('id', gm.id, 'name', gm.name, 'label', gm.label, 'brand', gm.brand, 'notes', gm.notes)
+                   FROM gym_machines gm WHERE gm.id = wpe.machine_id) AS machine,
                 e.name as exercise_name,
                 e.category as category,
                 e.modality as modality,
@@ -399,6 +541,12 @@ async function updateWorkoutPreset(
       ]
     );
     if (result.rows.length > 0 && updateData.exercises !== undefined) {
+      const { machineIds, backupExerciseIds } = await resolveUpdatedMachineIds(
+        client,
+        presetId,
+        userId,
+        updateData.exercises
+      );
       // Delete old exercises and sets (cascade will handle sets)
       await client.query(
         'DELETE FROM workout_preset_exercises WHERE workout_preset_id = $1',
@@ -406,7 +554,7 @@ async function updateWorkoutPreset(
       );
       // Insert new exercises and sets
       if (updateData.exercises.length > 0) {
-        for (const exercise of updateData.exercises) {
+        for (const [index, exercise] of updateData.exercises.entries()) {
           const exerciseResult = await client.query(
             `INSERT INTO workout_preset_exercises (
               workout_preset_id,
@@ -420,10 +568,15 @@ async function updateWorkoutPreset(
               increment_value,
               equipment_brand,
               ramp_increment,
+              failures_allowed,
+              deload_percent,
+              amrap_bonus_reps,
+              amrap_bonus_multiplier,
+              machine_id,
               rep_range_min,
               backup_exercise_id
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING id`,
             [
               presetId,
               exercise.exercise_id,
@@ -436,8 +589,13 @@ async function updateWorkoutPreset(
               exercise.increment_value ?? 5.0,
               exercise.equipment_brand ?? null,
               exercise.ramp_increment ?? null,
+              exercise.failures_allowed ?? null,
+              exercise.deload_percent ?? null,
+              exercise.amrap_bonus_reps ?? null,
+              exercise.amrap_bonus_multiplier ?? null,
+              machineIds[index] ?? null,
               exercise.rep_range_min ?? null,
-              backupExerciseIdFor(exercise),
+              backupExerciseIds[index] ?? null,
             ]
           );
           const newExerciseId = exerciseResult.rows[0].id;
@@ -680,6 +838,15 @@ async function searchWorkoutPresets(
                wpe.increment_value,
                wpe.equipment_brand,
                wpe.ramp_increment,
+               wpe.failures_allowed,
+               wpe.deload_percent,
+               wpe.amrap_bonus_reps,
+               wpe.amrap_bonus_multiplier,
+               -- Machine columns go through gym_machines' RLS, so a reader who
+               -- can't see the machine (someone else's public preset) gets nulls.
+               (SELECT gm.id FROM gym_machines gm WHERE gm.id = wpe.machine_id) AS machine_id,
+               (SELECT json_build_object('id', gm.id, 'name', gm.name, 'label', gm.label, 'brand', gm.brand, 'notes', gm.notes)
+                  FROM gym_machines gm WHERE gm.id = wpe.machine_id) AS machine,
                e.name as exercise_name,
                e.category as category,
                e.modality as modality,

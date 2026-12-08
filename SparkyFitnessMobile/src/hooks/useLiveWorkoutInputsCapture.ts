@@ -4,6 +4,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { fetchExerciseStats } from '../services/api/exerciseApi';
 import { getActiveServerConfig } from '../services/storage';
 import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
+import { earlierSessionSetsOf } from '../utils/workoutSession';
 import { exerciseStatsQueryKey } from './queryKeys';
 import { useLiveCoachingSignals } from './useLiveCoachingSignals';
 import { usePreferences } from './usePreferences';
@@ -120,7 +121,7 @@ export function useLiveWorkoutInputsCapture(connected: boolean): void {
           store.capturePreviousSessionSets(
             exerciseId,
             stats.recentSessions?.[0]?.sets ?? [],
-            (stats.recentSessions ?? []).slice(1).map((s) => s.sets)
+            earlierSessionSetsOf(stats)
           );
         })
         .catch(() => {

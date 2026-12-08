@@ -1,13 +1,18 @@
 import {
+  CompletedSetHistory,
+  DEFAULT_AMRAP_BONUS_MULTIPLIER,
+  DEFAULT_DELOAD_PERCENT,
   ExerciseProgressionConfig,
   LastExercisePerformance,
   ProgressionEvaluationResult,
 } from '../types/progression.ts';
+import {
+  NO_ADAPTIVE_ADJUSTMENT,
+  adaptiveWeightStep,
+  type AdaptiveAdjustment,
+} from './adaptiveCoaching.ts';
+import { isWarmupOrDropSetType } from './dropSetCalculator.ts';
 
-/** Sessions in a row that miss the goal at one load before a deload. */
-export const STALL_SESSIONS_BEFORE_DELOAD = 3;
-/** How much a stall deload takes off, as a fraction of the load. */
-export const STALL_DELOAD_FRACTION = 0.1;
 /** Sets triple progression may add on top of the planned working sets. */
 export const TRIPLE_PROGRESSION_EXTRA_SETS = 2;
 
@@ -21,76 +26,202 @@ function roundSuggestedWeight(weight: number): number {
 }
 
 /**
- * Next session's target for one exercise from its last session.
- *
- * `earlierSessions` (newest first, not including `lastPerformance`) turns on
- * stall detection for modes that add weight: when the goal was missed
- * {@link STALL_SESSIONS_BEFORE_DELOAD} sessions in a row at the same load,
- * the suggestion becomes a deload of about {@link STALL_DELOAD_FRACTION},
- * rounded down to whole increments.
+ * AMRAP sets: the web labels them "AMRAP"; mobile has no AMRAP type and its
+ * "Failure" set (a set taken to failure) is the same thing.
  */
-export function evaluateProgression(
-  config: ExerciseProgressionConfig,
-  lastPerformance?: LastExercisePerformance | null,
-  earlierSessions?: readonly LastExercisePerformance[]
-): ProgressionEvaluationResult {
-  const result = evaluateOneSession(config, lastPerformance);
-  if (
-    result.status !== 'MAINTAIN_TARGET' ||
-    !lastPerformance ||
-    !earlierSessions ||
-    !addsWeight(config)
-  ) {
-    return result;
-  }
-  const base = lastPerformance.baseWeight;
-  const needed = STALL_SESSIONS_BEFORE_DELOAD - 1;
-  if (base <= 0 || earlierSessions.length < needed) return result;
-  const stalled = earlierSessions
-    .slice(0, needed)
-    .every(
-      (session) =>
-        Math.abs(session.baseWeight - base) < 0.01 &&
-        evaluateOneSession(config, session).status === 'MAINTAIN_TARGET'
-    );
-  if (!stalled) return result;
-  const deloadWeight = deloadFrom(base, config.incrementValue);
-  if (deloadWeight <= 0 || deloadWeight >= base) return result;
-  return {
-    ...result,
-    status: 'DELOAD',
-    suggestedWeight: deloadWeight,
-    suggestedWeightChange: roundSuggestedWeight(deloadWeight - base),
-    message: '',
-    reason: {
-      code: 'stall_deload',
-      stalledSessions: STALL_SESSIONS_BEFORE_DELOAD,
-      deloadPercent: Math.round(STALL_DELOAD_FRACTION * 100),
-    },
-  };
+export function isAmrapSetType(setType: string | null | undefined): boolean {
+  const normalized = setType
+    ? setType.toLowerCase().replace(/[^a-z]/g, '')
+    : '';
+  return normalized === 'amrap' || normalized === 'failure';
 }
 
-function addsWeight(config: ExerciseProgressionConfig): boolean {
+/** Failure handling and the AMRAP bonus apply to weight-adding modes. */
+function isWeightProgression(config: ExerciseProgressionConfig): boolean {
   const mode = config.progressionMode ?? 'rep_goal';
   if (mode === 'double' || mode === 'triple') return true;
-  if (mode === 'manual' || mode === 'step_load') return false;
-  return config.incrementType === 'weight';
+  return (
+    (mode === 'rep_goal' || mode === 'fixed') &&
+    config.incrementType === 'weight'
+  );
 }
 
-/** About 10% off, rounded down to whole increments so plates still work. */
-function deloadFrom(base: number, increment: number): number {
-  const drop = base * STALL_DELOAD_FRACTION;
-  if (!(increment > 0)) return roundSuggestedWeight(base - drop);
-  const steps = Math.max(1, Math.ceil(drop / increment - 1e-9));
-  return roundSuggestedWeight(base - steps * increment);
+/**
+ * The sets a session's goal is judged on: completed working sets with reps.
+ * Warm-ups and drop sets are not working sets, so a trailing drop set can
+ * neither make up a missed set nor count as an extra target set.
+ */
+function countedSets(sets: readonly CompletedSetHistory[]) {
+  return sets.filter(
+    (s) =>
+      s.completed !== false && s.reps > 0 && !isWarmupOrDropSetType(s.setType)
+  );
+}
+
+/**
+ * Whether one session met the goal: in fixed mode every target set reached
+ * the per-set reps, in double/triple mode every working set reached the top
+ * of the range, otherwise the session total reached the rep goal.
+ */
+function sessionMeetsGoal(
+  config: ExerciseProgressionConfig,
+  sets: readonly CompletedSetHistory[]
+): boolean {
+  const validSets = countedSets(sets);
+  if (
+    config.progressionMode === 'double' ||
+    config.progressionMode === 'triple'
+  ) {
+    const repMax = config.repGoal ?? 12;
+    return (
+      validSets.length >= config.targetSets &&
+      validSets.every((s) => s.reps >= repMax)
+    );
+  }
+  if (config.progressionMode === 'fixed') {
+    const targetPerSet = config.repGoal ?? 8;
+    const successfulSets = validSets.filter(
+      (s) => s.reps >= targetPerSet
+    ).length;
+    return (
+      validSets.length >= config.targetSets &&
+      successfulSets >= config.targetSets
+    );
+  }
+  const total = validSets.reduce((sum, s) => sum + s.reps, 0);
+  return total >= (config.repGoal ?? config.targetSets * 8);
+}
+
+const KG_PER_LB = 0.45359237;
+
+/**
+ * A deload of a weight in the lifter's unit: the weight times the factor,
+ * rounded down to a loadable step (2.5 kg / 5 lb). A weight the deload
+ * cannot take a step off (the result would not be lighter, or not above
+ * zero) is returned unchanged, so the lift holds instead.
+ */
+export function applyDeloadFactor(
+  weight: number,
+  loadFactor: number,
+  unit: 'kg' | 'lbs'
+): number {
+  if (!(weight > 0) || !(loadFactor < 1)) return weight;
+  const step = adaptiveWeightStep(unit);
+  // The tolerance only absorbs float noise (a product that should land on a
+  // step but reads a hair under it); anything genuinely below a step, such
+  // as 87.499, still rounds down to the step beneath.
+  const steps = Math.floor((weight * loadFactor) / step + 1e-9);
+  const rounded = Math.round(steps * step * 100) / 100;
+  return rounded > 0 && rounded < weight ? rounded : weight;
+}
+
+/**
+ * {@link applyDeloadFactor} for a stored kg weight: rounded in the lifter's
+ * unit, returned in kg.
+ */
+export function applyDeloadFactorKg(
+  weightKg: number,
+  loadFactor: number,
+  unit: 'kg' | 'lbs'
+): number {
+  if (unit === 'kg') return applyDeloadFactor(weightKg, loadFactor, 'kg');
+  // Stored kg has two decimals, so 120 lb reads back as 119.9976 lb; rounded
+  // to the 0.1 lb it is shown in, the deload starts from 120 lb as the
+  // lifter sees it rather than one plate step lighter.
+  const pounds = Math.round((weightKg / KG_PER_LB) * 10) / 10;
+  const deloaded = applyDeloadFactor(pounds, loadFactor, 'lbs');
+  if (deloaded === pounds) return weightKg;
+  return Math.round(deloaded * KG_PER_LB * 10000) / 10000;
+}
+
+/** Two base weights in the display unit count as the same load. */
+function sameLoad(a: number, b: number): boolean {
+  return Math.abs(a - b) < 0.05;
+}
+
+/**
+ * Missed sessions in a row at the last session's weight, the last one
+ * included. A success, or a session at another weight (an increase or an
+ * earlier deload), ends the run, so the count resets after either.
+ */
+function consecutiveFailures(
+  config: ExerciseProgressionConfig,
+  lastPerformance: LastExercisePerformance
+): number {
+  let failures = 1;
+  for (const session of lastPerformance.earlierSessions ?? []) {
+    if (!sameLoad(session.baseWeight, lastPerformance.baseWeight)) break;
+    if (sessionMeetsGoal(config, session.sets)) break;
+    failures += 1;
+  }
+  return failures;
+}
+
+/**
+ * The increment multiplier the AMRAP bonus earns: the last working set is an
+ * AMRAP set and reached the threshold. 1 when no bonus applies.
+ */
+function amrapBonusMultiplier(
+  config: ExerciseProgressionConfig,
+  sets: readonly CompletedSetHistory[]
+): number {
+  if (config.amrapBonusReps == null || !isWeightProgression(config)) return 1;
+  const working = countedSets(sets);
+  const last = working[working.length - 1];
+  if (!last || !isAmrapSetType(last.setType)) return 1;
+  if (last.reps < config.amrapBonusReps) return 1;
+  return config.amrapBonusMultiplier ?? DEFAULT_AMRAP_BONUS_MULTIPLIER;
+}
+
+/**
+ * A weight-progression session that missed its goal: hold the weight, or,
+ * once the misses in a row exceed the failures allowed, deload. Null when
+ * failure handling is off, so the caller keeps its usual hold.
+ */
+function failureOutcome(
+  config: ExerciseProgressionConfig,
+  lastPerformance: LastExercisePerformance,
+  base: Omit<ProgressionEvaluationResult, 'status' | 'message'>,
+  holdMessage: string
+): ProgressionEvaluationResult | null {
+  if (config.failuresAllowed == null || !isWeightProgression(config)) {
+    return null;
+  }
+  const failures = consecutiveFailures(config, lastPerformance);
+  if (failures > config.failuresAllowed) {
+    const percent = config.deloadPercent ?? DEFAULT_DELOAD_PERCENT;
+    const loadFactor = 1 - percent / 100;
+    const deloaded = applyDeloadFactor(
+      lastPerformance.baseWeight,
+      loadFactor,
+      config.weightUnit ?? 'kg'
+    );
+    // A weight too light to drop a loadable step stays where it is.
+    if (deloaded < lastPerformance.baseWeight) {
+      return {
+        ...base,
+        status: 'DELOAD',
+        suggestedWeight: deloaded,
+        loadFactor,
+        consecutiveFailures: failures,
+        message: `Missed the goal ${failures} ${failures === 1 ? 'session' : 'sessions'} in a row. Deload ${percent}% to ${deloaded}.`,
+      };
+    }
+  }
+  return {
+    ...base,
+    status: 'FAILURE_HOLD',
+    consecutiveFailures: failures,
+    message: `${holdMessage} Missed ${failures} of ${config.failuresAllowed} allowed before a deload.`,
+  };
 }
 
 /**
  * Double and triple progression over a per-set rep range. Every working set
  * at the top of the range moves the lifter on: triple adds a set until it has
  * {@link TRIPLE_PROGRESSION_EXTRA_SETS} extra, then both add load and drop
- * reps back to the bottom of the range. Otherwise the load holds and the aim
- * is the top of the range.
+ * reps back to the bottom of the range. Otherwise the load holds (or follows
+ * opt-in failure handling) and the aim is the top of the range.
  */
 function evaluateRange(
   config: ExerciseProgressionConfig,
@@ -101,9 +232,7 @@ function evaluateRange(
     config.repRangeMin ?? Math.max(1, repMax - 4),
     repMax
   );
-  const validSets = last.sets.filter(
-    (s) => s.completed !== false && s.reps > 0
-  );
+  const validSets = countedSets(last.sets);
   const totalRepsAchieved = validSets.reduce((sum, s) => sum + s.reps, 0);
   const setsDone = validSets.length;
   const setsAtTop = validSets.filter((s) => s.reps >= repMax).length;
@@ -113,14 +242,22 @@ function evaluateRange(
   const range = { repMin, repMax, sets: setsDone, setsAtTop };
 
   if (!allAtTop) {
-    return {
-      ...shared,
+    const holdBase = {
       goalAchieved: false,
-      status: 'MAINTAIN_TARGET',
       suggestedWeight: last.baseWeight,
       suggestedRepGoal: repMax,
-      reason: { code: 'range_climbing', ...range },
+      totalRepsAchieved,
+      repDifference,
     };
+    const holdMessage = `${setsAtTop}/${setsDone} sets reached ${repMax} reps. Hold weight.`;
+    return (
+      failureOutcome(config, last, holdBase, holdMessage) ?? {
+        ...shared,
+        ...holdBase,
+        status: 'MAINTAIN_TARGET',
+        reason: { code: 'range_climbing', ...range },
+      }
+    );
   }
 
   const maxSets = config.targetSets + TRIPLE_PROGRESSION_EXTRA_SETS;
@@ -136,20 +273,37 @@ function evaluateRange(
     };
   }
 
+  const multiplier = amrapBonusMultiplier(config, last.sets);
+  const newWeight = roundSuggestedWeight(
+    last.baseWeight + config.incrementValue * multiplier
+  );
+  if (multiplier > 1) {
+    return {
+      goalAchieved: true,
+      status: 'PROGRESSION_BONUS_INCREASE',
+      suggestedWeight: newWeight,
+      suggestedRepGoal: repMin,
+      suggestedSets: config.targetSets,
+      totalRepsAchieved,
+      repDifference,
+      incrementMultiplier: multiplier,
+      message: `All ${setsDone} sets reached ${repMax} reps and the AMRAP set reached ${config.amrapBonusReps}! Increase weight by ${multiplier}x to ${newWeight}.`,
+    };
+  }
+
   return {
     ...shared,
     goalAchieved: true,
     status: 'PROGRESSION_WEIGHT_INCREASE',
-    suggestedWeight: roundSuggestedWeight(
-      last.baseWeight + config.incrementValue
-    ),
+    suggestedWeight: newWeight,
     suggestedRepGoal: repMin,
     suggestedSets: config.targetSets,
+    incrementMultiplier: 1,
     reason: { code: 'range_top_reached', ...range },
   };
 }
 
-function evaluateOneSession(
+export function evaluateProgression(
   config: ExerciseProgressionConfig,
   lastPerformance?: LastExercisePerformance | null
 ): ProgressionEvaluationResult {
@@ -190,12 +344,9 @@ function evaluateOneSession(
 
   if (isRange) return evaluateRange(config, lastPerformance);
 
-  const validSets = lastPerformance.sets.filter(
-    (s) => s.completed !== false && s.reps > 0
-  );
+  const validSets = countedSets(lastPerformance.sets);
   const totalRepsAchieved = validSets.reduce((sum, s) => sum + s.reps, 0);
-
-  let goalAchieved = false;
+  const goalAchieved = sessionMeetsGoal(config, lastPerformance.sets);
   let repDifference = 0;
 
   if (config.progressionMode === 'fixed') {
@@ -203,24 +354,29 @@ function evaluateOneSession(
     const successfulSets = validSets.filter(
       (s) => s.reps >= targetPerSet
     ).length;
-    goalAchieved =
-      validSets.length >= config.targetSets &&
-      successfulSets >= config.targetSets;
     repDifference = totalRepsAchieved - config.targetSets * targetPerSet;
 
     if (goalAchieved) {
       if (config.incrementType === 'weight') {
+        const multiplier = amrapBonusMultiplier(config, lastPerformance.sets);
         const newWeight = roundSuggestedWeight(
-          lastPerformance.baseWeight + config.incrementValue
+          lastPerformance.baseWeight + config.incrementValue * multiplier
         );
         return {
           goalAchieved: true,
-          status: 'PROGRESSION_WEIGHT_INCREASE',
+          status:
+            multiplier > 1
+              ? 'PROGRESSION_BONUS_INCREASE'
+              : 'PROGRESSION_WEIGHT_INCREASE',
           suggestedWeight: newWeight,
           suggestedRepGoal: targetPerSet,
           totalRepsAchieved,
           repDifference,
-          message: `All ${config.targetSets} sets reached ${targetPerSet} reps! Increase weight to ${newWeight}.`,
+          incrementMultiplier: multiplier,
+          message:
+            multiplier > 1
+              ? `All ${config.targetSets} sets reached ${targetPerSet} reps and the AMRAP set reached ${config.amrapBonusReps}! Increase weight by ${multiplier}x to ${newWeight}.`
+              : `All ${config.targetSets} sets reached ${targetPerSet} reps! Increase weight to ${newWeight}.`,
         };
       } else {
         const newRepGoal = targetPerSet + config.incrementValue;
@@ -236,19 +392,24 @@ function evaluateOneSession(
       }
     }
 
-    return {
+    const holdBase = {
       goalAchieved: false,
-      status: 'MAINTAIN_TARGET',
       suggestedWeight: lastPerformance.baseWeight,
       suggestedRepGoal: targetPerSet,
       totalRepsAchieved,
       repDifference,
-      message: `${successfulSets}/${config.targetSets} sets reached ${targetPerSet} reps. Hold weight.`,
     };
+    const holdMessage = `${successfulSets}/${config.targetSets} sets reached ${targetPerSet} reps. Hold weight.`;
+    return (
+      failureOutcome(config, lastPerformance, holdBase, holdMessage) ?? {
+        ...holdBase,
+        status: 'MAINTAIN_TARGET',
+        message: holdMessage,
+      }
+    );
   }
 
   // Handle 'rep_goal' and 'step_load' modes
-  goalAchieved = totalRepsAchieved >= effectiveRepGoal;
   repDifference = totalRepsAchieved - effectiveRepGoal;
 
   if (goalAchieved) {
@@ -268,17 +429,25 @@ function evaluateOneSession(
 
     // Mode: rep_goal with weight increment
     if (config.incrementType === 'weight') {
+      const multiplier = amrapBonusMultiplier(config, lastPerformance.sets);
       const newWeight = roundSuggestedWeight(
-        lastPerformance.baseWeight + config.incrementValue
+        lastPerformance.baseWeight + config.incrementValue * multiplier
       );
       return {
         goalAchieved: true,
-        status: 'PROGRESSION_WEIGHT_INCREASE',
+        status:
+          multiplier > 1
+            ? 'PROGRESSION_BONUS_INCREASE'
+            : 'PROGRESSION_WEIGHT_INCREASE',
         suggestedWeight: newWeight,
         suggestedRepGoal: effectiveRepGoal,
         totalRepsAchieved,
         repDifference,
-        message: `Rep goal met (${totalRepsAchieved}/${effectiveRepGoal} reps)! Increasing weight to ${newWeight}.`,
+        incrementMultiplier: multiplier,
+        message:
+          multiplier > 1
+            ? `Rep goal met (${totalRepsAchieved}/${effectiveRepGoal} reps) and the AMRAP set reached ${config.amrapBonusReps}! Increasing weight by ${multiplier}x to ${newWeight}.`
+            : `Rep goal met (${totalRepsAchieved}/${effectiveRepGoal} reps)! Increasing weight to ${newWeight}.`,
       };
     }
 
@@ -295,15 +464,39 @@ function evaluateOneSession(
     };
   }
 
-  return {
+  const holdBase = {
     goalAchieved: false,
-    status: 'MAINTAIN_TARGET',
     suggestedWeight: lastPerformance.baseWeight,
     suggestedRepGoal: effectiveRepGoal,
     totalRepsAchieved,
     repDifference,
-    message: `Goal not reached (${totalRepsAchieved}/${effectiveRepGoal} reps). Hold weight.`,
   };
+  const holdMessage = `Goal not reached (${totalRepsAchieved}/${effectiveRepGoal} reps). Hold weight.`;
+  return (
+    failureOutcome(config, lastPerformance, holdBase, holdMessage) ?? {
+      ...holdBase,
+      status: 'MAINTAIN_TARGET',
+      message: holdMessage,
+    }
+  );
+}
+
+/**
+ * Adaptive coaching (#1560) as it applies on top of a progression result:
+ * a deload (#3834) already lightens the day, so coaching neither undoes nor
+ * repeats it, and a failure hold cancels a coaching increase, since the
+ * lifter chose to hold the weight after a miss. Shared so web and mobile
+ * apply the same rules.
+ */
+export function adaptiveAdjustmentForProgression(
+  adjustment: AdaptiveAdjustment,
+  progression: ProgressionEvaluationResult | null | undefined
+): AdaptiveAdjustment {
+  if (progression?.status === 'DELOAD') return NO_ADAPTIVE_ADJUSTMENT;
+  if (progression?.status === 'FAILURE_HOLD' && adjustment.addIncrement) {
+    return NO_ADAPTIVE_ADJUSTMENT;
+  }
+  return adjustment;
 }
 
 /**

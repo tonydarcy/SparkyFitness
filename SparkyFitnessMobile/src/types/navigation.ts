@@ -1,5 +1,6 @@
 import type { RecipeImportPickerTarget } from '../services/recipeImportSelection';
 import type { BarcodeLookupContext } from '../utils/barcodeFoods';
+import type { PickerImage } from '../utils/pickerImages';
 import type { RunSummaryParams } from '../utils/runSummary';
 import type { NavigatorScreenParams } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -10,6 +11,8 @@ import type {
   ExerciseRecentSessionSet,
   FoodPhotoEstimateResponse,
   FoodPhotoLogItem,
+  GymWeightSource,
+  ImmunizationResponse,
   IndividualSessionResponse,
   MedicationEntry,
   MindfulnessSessionResponse,
@@ -146,6 +149,10 @@ export type RootStackParamList = {
   RunProgramEdit: { id?: string; fromProgramId?: string } | undefined;
   PersonalRecords: undefined;
   LabResults: undefined;
+  Immunizations: undefined;
+  /** `immunization` edits a saved record; without it a new one is added. */
+  ImmunizationForm: { immunization?: ImmunizationResponse };
+  ImmunizationImport: undefined;
   /** The challenges the user is in, with join by code. */
   Challenges: undefined;
   /** One challenge's standings; `name` titles the screen until it loads. */
@@ -155,6 +162,23 @@ export type RootStackParamList = {
   /** `marker` is a `LabMarker` id: `builtin:<key>` or `custom:<uuid>`. */
   LabResultDetail: { marker: string; name?: string };
   LabResultAdd: { marker?: string };
+  BloodPressure: undefined;
+  BloodPressureAdd: {
+    /** A reading to edit. */
+    reading?: {
+      id: string;
+      /** From a device or health app: values and time stay, context can change. */
+      synced?: boolean;
+      /** Epoch ms of the reading. */
+      at: number;
+      systolic: number;
+      diastolic: number;
+      pulse: number | null;
+      arm: string | null;
+      bodyPosition: string | null;
+      note: string | null;
+    };
+  };
   LabReportImport: undefined;
   Routes: undefined;
   RouteDetail: { id: string };
@@ -248,6 +272,10 @@ export type RootStackParamList = {
     barcodeLookup?: BarcodeLookupContext;
     entryNotes?: string;
     entryTime?: string;
+    /** Photos picked for the entry, carried across a barcode source switch. */
+    entryPhotos?: PickerImage[];
+    /** The food-photo switch as the user set it; absent follows the default. */
+    foodPhotoChoice?: boolean;
     item: FoodInfoItem;
     date?: string;
     adjustedValues?: FoodFormData;
@@ -295,6 +323,8 @@ export type RootStackParamList = {
     goal?: number;
   };
   ExerciseStatistics: undefined;
+  DailyScoresDetail:
+    { initialTab?: 'recovery' | 'strain' | 'sleep' } | undefined;
   /** `programWorkout` opens it with today's training-program workout chosen. */
   RecordActivity:
     | {
@@ -354,6 +384,8 @@ export type RootStackParamList = {
         customNutrients?: Record<string, string | number> | null;
         availableUnitVariants?: FoodUnitVariant[];
         selectedUnitSelection?: FoodUnitSelectionResult;
+        /** Unsaved equivalent servings from the external add-food draft. */
+        initialEquivalents?: EquivalentUnit[];
       }
     | {
         mode: 'edit-food';
@@ -422,6 +454,8 @@ export type RootStackParamList = {
      * `selectedExercises`. `confirm` names the button: add or start.
      */
     multiSelect?: { confirm: 'add' | 'start' };
+    /** Opened from the focus view: draws the suggestions as the Replace page's cards. */
+    focusStyle?: boolean;
   };
   PresetSearch:
     | {
@@ -492,6 +526,8 @@ export type RootStackParamList = {
     // The rest of the live placeholder inputs, so the prompt can ignore
     // values the ramp or progression filled in. Optional: older snapshots.
     previousSessionSets?: Record<string, ExerciseRecentSessionSet[]>;
+    earlierSessionSets?: Record<string, ExerciseRecentSessionSet[][]>;
+    activeGym?: GymWeightSource | null;
     exerciseConfigs?: Record<string, LiveExerciseConfig>;
     weightUnit?: 'kg' | 'lbs';
     workoutFormat?: WorkoutFormat;
@@ -500,6 +536,8 @@ export type RootStackParamList = {
     intervalRepsCompleted?: number;
     intervalStatus?: 'rx' | 'scaled';
     intervalScalingNotes?: string;
+    /** Finished from the focus view: the summary is drawn as the Phone-Summary board. */
+    focusStyle?: boolean;
   };
   ActivityDetail: { session: IndividualSessionResponse };
   FastingDetail: undefined;
@@ -554,6 +592,8 @@ export type RootStackParamList = {
   Shoes: undefined;
   ShoeForm: { shoeId?: string };
   PlateInventory: undefined;
+  Machines: undefined;
+  MachineForm: { machineId?: string };
   FoodSettings: undefined;
   CustomNutrients: undefined;
   CustomNutrientForm: { nutrientId?: string } | undefined;
@@ -645,6 +685,8 @@ export type FoodPhotoFlowParamList = {
   EstimateReview: {
     date?: string;
     estimate: FoodPhotoEstimateResponse;
+    /** The photos the estimate was made from, attached to what gets logged. */
+    photoUris?: string[];
     request: {
       description?: string;
       totalWeight?: number;
@@ -663,12 +705,16 @@ export type FoodPhotoFlowParamList = {
         date?: string;
         /** Preselected meal type when the flow was started from a meal detail. */
         mealTypeId?: string;
+        /** The photos the estimate was made from, attached to the diary entry. */
+        photoUris?: string[];
         mode: 'combined';
         saveFoodPayload: SaveFoodPayload;
       }
     | {
         date?: string;
         mealTypeId?: string;
+        /** The photos the estimate was made from, attached to the logged meal. */
+        photoUris?: string[];
         mode: 'grouped';
         /** Meal name for the ad-hoc food_entry_meals parent. */
         mealName: string;

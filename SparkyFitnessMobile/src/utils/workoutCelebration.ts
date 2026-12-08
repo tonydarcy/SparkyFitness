@@ -30,6 +30,8 @@ export function buildWorkoutCelebration(
     sourceServerConfigId: state.sourceServerConfigId,
     plannedSetValues: state.plannedSetValues,
     previousSessionSets: state.previousSessionSets,
+    earlierSessionSets: state.earlierSessionSets,
+    activeGym: state.activeGym,
     exerciseConfigs: state.exerciseConfigs,
     weightUnit: state.weightUnit,
     workoutFormat: state.workoutFormat,

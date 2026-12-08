@@ -176,15 +176,22 @@ let queryClient: QueryClient;
 
 const renderScreen = (
   replaceFor?: ExerciseReplaceContext,
-  multiSelect?: { confirm: 'add' | 'start' }
+  options?: { confirm: 'add' | 'start' } | boolean
 ) => {
+  const multiSelect = typeof options === 'object' ? options : undefined;
+  const focusStyle = typeof options === 'boolean' ? options : undefined;
   queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   const route = {
     key: 'ExerciseSearch-key',
     name: 'ExerciseSearch' as const,
-    params: { returnKey: 'workout-form-key', replaceFor, multiSelect },
+    params: {
+      returnKey: 'workout-form-key',
+      replaceFor,
+      multiSelect,
+      focusStyle,
+    },
   };
   return render(
     <QueryClientProvider client={queryClient}>
@@ -699,6 +706,15 @@ describe('ExerciseSearchScreen', () => {
         'similar',
         ['other-id']
       );
+    });
+
+    it('draws the focus view Replace page: a Replace button per card and a search-all button', () => {
+      const screen = renderScreen(replaceFor, true);
+      expect(screen.getByText('Bench Press')).toBeTruthy();
+      expect(screen.getByText('Similar exercises')).toBeTruthy();
+      fireEvent.press(screen.getByLabelText('Replace with Dumbbell Press'));
+      expect(mockNavigation.goBack).toHaveBeenCalled();
+      expect(screen.getByText('Replace with another exercise…')).toBeTruthy();
     });
 
     it('switches to the different-equipment ranking', () => {

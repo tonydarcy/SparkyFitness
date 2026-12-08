@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef } from 'react';
 import type { Dispatch, MutableRefObject } from 'react';
-import { isWarmupSetType, resolveExerciseModality } from '@workspace/shared';
+import {
+  isWarmupSetType,
+  resolveExerciseModality,
+  type PresetExerciseMachine,
+} from '@workspace/shared';
 import {
   getDefaultRestSec,
   moveDraftExerciseItem,
@@ -38,6 +42,14 @@ export type ExerciseProgressionPatch = {
   rampIncrement?: number | null;
   backupExerciseId?: string | null;
   backupExerciseName?: string | null;
+  /** Failure handling and AMRAP bonus (#3834). Null = off / default. */
+  failuresAllowed?: number | null;
+  deloadPercent?: number | null;
+  amrapBonusReps?: number | null;
+  amrapBonusMultiplier?: number | null;
+  /** Gym machine (#3990) and its details for display; set together. */
+  machineId?: string | null;
+  machine?: PresetExerciseMachine | null;
 };
 
 export type DraftExercisesAction =
@@ -134,6 +146,10 @@ export function draftExercisesReducer(
           incrementValue: 5,
           equipmentBrand: null,
           rampIncrement: null,
+          failuresAllowed: null,
+          deloadPercent: null,
+          amrapBonusReps: null,
+          amrapBonusMultiplier: null,
           sets: [
             {
               clientId: action.setClientId,
@@ -195,6 +211,9 @@ export function draftExercisesReducer(
           exerciseModality: action.exercise.modality ?? null,
           exerciseEquipment: action.exercise.equipment ?? null,
           images: action.exercise.images ?? [],
+          // The machine belonged to the replaced exercise (#3990).
+          machineId: null,
+          machine: null,
           sets,
         };
       });
