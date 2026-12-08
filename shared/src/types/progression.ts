@@ -19,6 +19,28 @@ export type ProgressionIncrementType = z.infer<
   typeof progressionIncrementTypeSchema
 >;
 
+/**
+ * Failure handling and the AMRAP bonus (#3834) apply to weight progression
+ * only (rep goal or fixed mode with a weight increment). Every setting is
+ * optional: left empty, progression behaves exactly as before.
+ */
+/** Most consecutive missed sessions a lift may hold before it deloads. */
+export const FAILURES_ALLOWED_MAX = 5;
+/**
+ * Sessions of history the engine reads to count consecutive failures: the
+ * last one plus as many earlier ones as the most failures allowed. The stats
+ * endpoint returns this many recent sessions.
+ */
+export const PROGRESSION_HISTORY_SESSIONS = FAILURES_ALLOWED_MAX + 1;
+/** Deload used when failures are allowed but no percentage was set. */
+export const DEFAULT_DELOAD_PERCENT = 10;
+export const DELOAD_PERCENT_MIN = 1;
+export const DELOAD_PERCENT_MAX = 50;
+/** Increment multiplier used when an AMRAP threshold is set without one. */
+export const DEFAULT_AMRAP_BONUS_MULTIPLIER = 2;
+export const AMRAP_BONUS_MULTIPLIER_MAX = 5;
+export const AMRAP_BONUS_REPS_MAX = 100;
+
 export const exerciseProgressionConfigSchema = z.object({
   progressionMode: progressionModeSchema.default('rep_goal').optional(),
   targetSets: z.number().int().positive().default(3),
@@ -28,6 +50,38 @@ export const exerciseProgressionConfigSchema = z.object({
   equipmentBrand: z.string().nullable().optional(),
   // Bottom of the per-set rep range for double/triple (repGoal is the top).
   repRangeMin: z.number().int().positive().nullable().optional(),
+  /** Consecutive missed sessions held before a deload; null = off. */
+  failuresAllowed: z
+    .number()
+    .int()
+    .min(0)
+    .max(FAILURES_ALLOWED_MAX)
+    .nullable()
+    .optional(),
+  /** Percentage taken off on a deload; null = DEFAULT_DELOAD_PERCENT. */
+  deloadPercent: z
+    .number()
+    .min(DELOAD_PERCENT_MIN)
+    .max(DELOAD_PERCENT_MAX)
+    .nullable()
+    .optional(),
+  /** Reps on the last working AMRAP set that earn the bonus; null = off. */
+  amrapBonusReps: z
+    .number()
+    .int()
+    .positive()
+    .max(AMRAP_BONUS_REPS_MAX)
+    .nullable()
+    .optional(),
+  /** Increment multiplier for the bonus; null = DEFAULT_AMRAP_BONUS_MULTIPLIER. */
+  amrapBonusMultiplier: z
+    .number()
+    .gt(1)
+    .max(AMRAP_BONUS_MULTIPLIER_MAX)
+    .nullable()
+    .optional(),
+  /** Unit the weights are in, so a deload rounds to a loadable step. */
+  weightUnit: z.enum(['kg', 'lbs']).optional(),
 });
 
 export type ExerciseProgressionConfig = z.infer<
@@ -39,40 +93,63 @@ export interface CompletedSetHistory {
   reps: number;
   weight: number;
   completed?: boolean;
+  /** Set type as logged ('AMRAP' on the web, 'failure' on mobile, ...). */
+  setType?: string | null;
 }
 
-export interface LastExercisePerformance {
+export interface ExerciseSessionPerformance {
   date?: string | Date;
   baseWeight: number;
   sets: CompletedSetHistory[];
+}
+
+export interface LastExercisePerformance extends ExerciseSessionPerformance {
+  /**
+   * Sessions before the last one, newest first (warm-ups left out, as in
+   * `sets`). Only read to count consecutive failures; optional, so callers
+   * without the history keep the old behaviour of holding the weight.
+   */
+  earlierSessions?: ExerciseSessionPerformance[];
 }
 
 export interface ProgressionEvaluationResult {
   goalAchieved: boolean;
   status:
     | 'PROGRESSION_WEIGHT_INCREASE'
+    | 'PROGRESSION_BONUS_INCREASE'
     | 'PROGRESSION_REPS_INCREASE'
-    | 'MAINTAIN_TARGET'
-    | 'FIRST_SESSION'
-    | 'MANUAL'
     | 'PROGRESSION_SET_INCREASE'
-    | 'DELOAD';
+    | 'MAINTAIN_TARGET'
+    | 'FAILURE_HOLD'
+    | 'DELOAD'
+    | 'FIRST_SESSION'
+    | 'MANUAL';
   suggestedWeight: number;
   suggestedRepGoal: number;
   totalRepsAchieved: number;
   repDifference: number;
   /** English fallback; apps translate {@link reason} when it is present. */
   message: string;
-  /** Signed change from last session's load on a deload (display unit). */
-  suggestedWeightChange?: number;
   /** Working sets to aim for next time (triple progression only). */
   suggestedSets?: number;
   /** Why the target is what it is, as an id plus values for apps to translate. */
   reason?: ProgressionReason;
+  /**
+   * Weight increases: how many increments each working set goes up by (2 for
+   * a doubled AMRAP bonus). Absent on other outcomes.
+   */
+  incrementMultiplier?: number;
+  /**
+   * DELOAD: the factor each working set's prior weight is multiplied by
+   * before rounding down to a loadable step (0.9 for a 10% deload).
+   */
+  loadFactor?: number;
+  /** FAILURE_HOLD / DELOAD: consecutive missed sessions, the last included. */
+  consecutiveFailures?: number;
 }
 
 export type ProgressionReasonCode =
-  'range_top_reached' | 'range_climbing' | 'range_add_set' | 'stall_deload';
+  'range_top_reached' | 'range_climbing' | 'range_add_set';
 
 export interface ProgressionReason {
   code: ProgressionReasonCode;
@@ -82,8 +159,4 @@ export interface ProgressionReason {
   sets?: number;
   repMin?: number;
   repMax?: number;
-  /** Sessions in a row the goal was missed at the same load. */
-  stalledSessions?: number;
-  /** Deload size, percent. */
-  deloadPercent?: number;
 }

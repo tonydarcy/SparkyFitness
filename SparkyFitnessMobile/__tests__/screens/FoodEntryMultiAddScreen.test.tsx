@@ -40,6 +40,31 @@ jest.mock('uniwind', () => ({
   useUniwind: () => ({ theme: 'light' }),
 }));
 
+jest.mock('../../src/components/LiveDailyTotalsStrip', () => ({
+  __esModule: true,
+  default: () => null,
+}));
+
+jest.mock('../../src/hooks/usePreferences', () => ({
+  usePreferences: () => ({ preferences: null }),
+}));
+
+jest.mock('../../src/components/TimeSheet', () => {
+  const React = require('react');
+  const MockTimeSheet = React.forwardRef((_props: any, ref: any) => {
+    React.useImperativeHandle(ref, () => ({
+      present: jest.fn(),
+      dismiss: jest.fn(),
+    }));
+    return null;
+  });
+  MockTimeSheet.displayName = 'MockTimeSheet';
+  return {
+    __esModule: true,
+    default: MockTimeSheet,
+  };
+});
+
 jest.mock('../../src/components/Icon', () => {
   const { View } = require('react-native');
   return {
@@ -525,7 +550,9 @@ describe('FoodEntryMultiAddScreen', () => {
     fireEvent.press(screen.getByText('Add all (2)'));
 
     // f1 succeeded and is gone; f0 remains with its unknown outcome surfaced.
-    await waitFor(() => expect(screen.queryByText('Food f1')).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByText('Food f1') === null).toBe(true)
+    );
     expect(screen.getByText('Food f0')).toBeTruthy();
     expect(
       screen.getByText(

@@ -221,6 +221,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     user_coaches: 'owner',
     coach_nudges: 'owner',
     plate_inventories: 'owner',
+    custom_reports: 'owner',
     action_tags: 'owner',
     // diary
     exercise_entries: 'diary',
@@ -232,6 +233,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     goal_presets: 'diary',
     meal_plans: 'diary',
     shoes: 'diary',
+    gym_machines: 'diary',
     user_allergen_preferences: 'diary',
     user_custom_nutrients: 'diary',
     user_goals: 'diary',
@@ -251,6 +253,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     day_classification_cache: 'checkin',
     fasting_logs: 'checkin',
     health_metric_samples: 'checkin',
+    immunizations: 'checkin',
     lab_markers: 'checkin',
     lab_reports: 'checkin',
     lab_results: 'checkin',

@@ -1,4 +1,5 @@
 import React from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render } from '@testing-library/react-native';
 import FoodSummary from '../../src/components/FoodSummary';
 import {
@@ -8,6 +9,12 @@ import {
 import type { DailyGoals } from '../../src/types/goals';
 import type { FoodEntry } from '../../src/types/foodEntries';
 import type { MealType } from '../../src/types/mealTypes';
+
+jest.mock('@react-navigation/native', () => ({
+  ...jest.requireActual('@react-navigation/native'),
+  useNavigation: () => ({ navigate: jest.fn() }),
+  useFocusEffect: jest.fn(),
+}));
 
 jest.mock('../../src/components/Icon', () => {
   const { View } = require('react-native');
@@ -131,7 +138,7 @@ const mealTypes: MealType[] = [
 ];
 
 /** The diary screen's wiring: it owns the selection and pins the bar. */
-const SelectingSummary: React.FC<{ foodEntries: FoodEntry[] }> = ({
+const SelectingSummaryInner: React.FC<{ foodEntries: FoodEntry[] }> = ({
   foodEntries,
 }) => {
   const selection = useDiaryFoodSelection(
@@ -149,6 +156,19 @@ const SelectingSummary: React.FC<{ foodEntries: FoodEntry[] }> = ({
       <FoodSelectionBar selection={selection} />
       {selection.copySheet}
     </>
+  );
+};
+
+const SelectingSummary: React.FC<{ foodEntries: FoodEntry[] }> = ({
+  foodEntries,
+}) => {
+  const [client] = React.useState(
+    () => new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  );
+  return (
+    <QueryClientProvider client={client}>
+      <SelectingSummaryInner foodEntries={foodEntries} />
+    </QueryClientProvider>
   );
 };
 
@@ -334,6 +354,7 @@ describe('FoodSummary', () => {
     fireEvent.press(getByText('Copy'));
     expect(mockPresent).toHaveBeenCalledWith('2026-05-15', null, '', {
       count: 2,
+      mode: 'copy',
     });
 
     fireEvent.press(getByLabelText('sheet-copy'));
@@ -374,9 +395,9 @@ describe('FoodSummary', () => {
       <SelectingSummary foodEntries={foods} />
     );
 
-    expect(queryByText('0 selected')).toBeNull();
+    expect(queryByText('Tap foods to select')).toBeNull();
     fireEvent.press(getByText('Select'));
-    expect(getByText('0 selected')).toBeTruthy();
+    expect(getByText('Tap foods to select')).toBeTruthy();
 
     fireEvent.press(getByLabelText('Select all of Lunch'));
     expect(getByLabelText('row-e2-on')).toBeTruthy();
@@ -385,7 +406,7 @@ describe('FoodSummary', () => {
 
     // Tapping again with the whole section picked drops it.
     fireEvent.press(getByLabelText('Select all of Lunch'));
-    expect(getByText('0 selected')).toBeTruthy();
+    expect(getByText('Tap foods to select')).toBeTruthy();
   });
 
   it("shows the meal type's start time under its name", () => {

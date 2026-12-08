@@ -3,6 +3,7 @@ import {
   ExerciseEntrySetRequest,
   ExerciseEntrySetResponse,
   ExerciseModality,
+  PresetExerciseMachine,
   PresetSessionResponse,
   WorkoutFormat,
 } from '@workspace/shared';
@@ -36,6 +37,15 @@ export interface WorkoutPresetExercise {
   /** Swapped in, with the same sets, when the planned one is unavailable. */
   backup_exercise_id?: string | null;
   backup_exercise_name?: string | null;
+  /** Failure handling and AMRAP bonus (#3834). Null = off / default. */
+  failures_allowed?: number | null;
+  deload_percent?: number | null;
+  amrap_bonus_reps?: number | null;
+  amrap_bonus_multiplier?: number | null;
+  /** Gym machine this exercise is done on (#3990). Null = none. */
+  machine_id?: string | null;
+  /** The linked machine as the presets API returns it. */
+  machine?: PresetExerciseMachine | null;
   workout_plan_assignment_id?: string | number | null;
 }
 

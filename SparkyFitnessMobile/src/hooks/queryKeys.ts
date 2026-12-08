@@ -130,6 +130,7 @@ export const mealTypesQueryKey = ['mealTypes'] as const;
 export const shoesQueryKey = ['shoes'] as const;
 export const plateInventoryQueryKey = ['plateInventory'] as const;
 export const gymsQueryKey = ['plateInventory', 'gyms'] as const;
+export const gymMachinesQueryKey = ['gymMachines'] as const;
 export const allergenPreferencesQueryKey = ['allergenPreferences'] as const;
 
 export const goalsQueryKey = (date: string) => ['goals', date] as const;
@@ -153,6 +154,11 @@ export const foodVariantsQueryKey = (foodId: string) =>
 
 export const measurementsRangeQueryKey = (startDate: string, endDate: string) =>
   ['measurementsRange', startDate, endDate] as const;
+
+export const adaptiveTdeeRangeQueryKeyRoot = ['adaptiveTdeeRange'] as const;
+
+export const adaptiveTdeeRangeQueryKey = (startDate: string, endDate: string) =>
+  [...adaptiveTdeeRangeQueryKeyRoot, startDate, endDate] as const;
 
 export const vo2MaxRangeQueryKeyRoot = ['vo2MaxRange'] as const;
 
@@ -429,8 +435,13 @@ export const exerciseDashboardQueryKey = (startDate: string, endDate: string) =>
 
 export const strengthSummaryQueryKey = () => ['strengthSummary'] as const;
 
-export const trainingConsistencyQueryKey = () =>
-  ['trainingConsistency'] as const;
+export const trainingConsistencyQueryKey = (modality = 'all') =>
+  ['trainingConsistency', modality] as const;
+
+export const strengthVolumeRootQueryKey = ['strengthVolume'] as const;
+// Keyed on the local day so the card refetches when the week turns over.
+export const strengthVolumeQueryKey = (today: string) =>
+  [...strengthVolumeRootQueryKey, today] as const;
 
 export const trainingLoadRootQueryKey = ['trainingLoad'] as const;
 
@@ -439,11 +450,17 @@ export const adaptiveTdeeRootQueryKey = ['adaptiveTdee'] as const;
 export const adaptiveTdeeQueryKey = (date: string) =>
   [...adaptiveTdeeRootQueryKey, date] as const;
 
+export const dailyScoresRootQueryKey = ['dailyScores'] as const;
+
+export const dailyScoresQueryKey = (date: string) =>
+  [...dailyScoresRootQueryKey, date] as const;
+
 export const trainingLoadQueryKey = (today: string) =>
   [...trainingLoadRootQueryKey, today] as const;
 
+export const runEstimatesRootQueryKey = ['runEstimates'] as const;
 export const runEstimatesQueryKey = (today: string) =>
-  ['runEstimates', today] as const;
+  [...runEstimatesRootQueryKey, today] as const;
 export const fitnessFatigueRootQueryKey = ['fitnessFatigue'] as const;
 export const fitnessFatigueQueryKey = (today: string) =>
   [...fitnessFatigueRootQueryKey, today] as const;
@@ -556,6 +573,9 @@ export const workoutLocationsQueryKey = ['workoutLocations'] as const;
 export const runningTrendsQueryKey = (startDate: string, endDate: string) =>
   ['cardioSessions', 'runningTrends', startDate, endDate] as const;
 
+export const paceByZoneQueryKey = (startDate: string, endDate: string) =>
+  ['cardioSessions', 'paceByZone', startDate, endDate] as const;
+
 export const runningRecordsQueryKey = () =>
   ['cardioSessions', 'runningRecords'] as const;
 
@@ -595,3 +615,13 @@ export const glucoseSamplesQueryKeyRoot = ['glucoseSamples'] as const;
 export const glucoseContextQueryKeyRoot = ['glucoseContext'] as const;
 
 export const chatMcpServersQueryKey = ['chatMcpServers'] as const;
+
+/** The user's immunization records, newest first. */
+export const immunizationsQueryKey = ['immunizations'] as const;
+
+/** Every blood pressure range read; a write refreshes the whole family. */
+export const bloodPressureRootQueryKey = ['bloodPressure'] as const;
+export const bloodPressureRangeQueryKey = (
+  startDate: string,
+  endDate: string
+) => [...bloodPressureRootQueryKey, 'range', startDate, endDate] as const;

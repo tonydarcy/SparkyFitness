@@ -15,6 +15,9 @@ import CaffeineCard from './CaffeineCard';
 import DayNoteCard from './DayNoteCard';
 import BloodAlcoholCard from './BloodAlcoholCard';
 import EnergyBalanceCard from './EnergyBalanceCard';
+import DailyScoresCard from './DailyScoresCard';
+import { hasVisibleScores } from './dailyScoresVisibility';
+import { useDailyScores } from '@/hooks/Reports/useReports';
 import ChallengeStandingsCard from './ChallengeStandingsCard';
 import MealCard from './MealCard';
 import DiaryTimeline from './DiaryTimeline';
@@ -28,6 +31,7 @@ import {
 } from '@/utils/diaryTimeline';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
+  Activity,
   Clock,
   Flame,
   LayoutList,
@@ -584,6 +588,10 @@ const Diary = () => {
   // single-provider by design -- it badges metrics.source_provider -- so this
   // selects one row rather than merging several, which would mislabel the badge.
   const todaysHealthMetrics = selectDisplayableHealthMetrics(healthMetricsData);
+  // The card is left out of the grid when none of the three scores has data
+  // (the card shares this query, so it costs no extra request).
+  const { data: dailyScoresData } = useDailyScores(selectedDate, activeUserId);
+  const showDailyScores = hasVisibleScores(dailyScoresData);
 
   // Challenge standings: owner-only, and only read while the admin switch is on.
   const { available: challengesAvailable } = useChallengesAvailable();
@@ -645,17 +653,37 @@ const Diary = () => {
       },
     ];
 
-    list.push({
-      key: 'healthMetrics',
-      title: t('diary.wearableHealthSummary', 'Daily Wearable Health Summary'),
-      icon: HeartPulse,
-      render: () => (
-        <DailyHealthMetricsCard
-          metrics={todaysHealthMetrics}
-          isLoading={loadingHealthMetrics}
-        />
-      ),
-    });
+    if (todaysHealthMetrics) {
+      list.push({
+        key: 'healthMetrics',
+        title: t(
+          'diary.wearableHealthSummary',
+          'Daily Wearable Health Summary'
+        ),
+        icon: HeartPulse,
+        render: () => (
+          <DailyHealthMetricsCard
+            metrics={todaysHealthMetrics}
+            isLoading={loadingHealthMetrics}
+          />
+        ),
+      });
+    }
+
+    if (showDailyScores) {
+      list.push({
+        key: 'dailyScores',
+        title: t('dailyScores.title', 'Daily scores'),
+        icon: Activity,
+        // The three cards carry their own frames, and sit apart from the meal
+        // timeline, so no frame and no rail.
+        seamless: true,
+        rail: false,
+        render: () => (
+          <DailyScoresCard date={selectedDate} userId={activeUserId} />
+        ),
+      });
+    }
 
     list.push({
       key: 'energyBalance',
@@ -816,6 +844,7 @@ const Diary = () => {
     macroGoals,
     dayIsOver,
     myChallenges,
+    showDailyScores,
     t,
   ]);
 
