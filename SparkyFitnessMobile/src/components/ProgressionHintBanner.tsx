@@ -25,8 +25,6 @@ export function progressionReasonText(
     repMin: reason.repMin ?? 0,
     repMax: reason.repMax ?? 0,
     nextSets: result.suggestedSets ?? 0,
-    stalledSessions: reason.stalledSessions ?? 0,
-    deloadPercent: reason.deloadPercent ?? 0,
   };
   switch (reason.code) {
     case 'range_climbing':
@@ -45,12 +43,6 @@ export function progressionReasonText(
       return t('activeWorkout.progression.reason.rangeAddSet', {
         defaultValue:
           'All sets hit {{repMax}} reps. Add a set: {{nextSets}} sets of {{repMin}}.',
-        ...values,
-      });
-    case 'stall_deload':
-      return t('activeWorkout.progression.reason.stallDeload', {
-        defaultValue:
-          'Missed the goal {{stalledSessions}} sessions in a row at this weight. Deload about {{deloadPercent}}% and build back up.',
         ...values,
       });
   }

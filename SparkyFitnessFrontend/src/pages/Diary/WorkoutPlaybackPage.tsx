@@ -22,13 +22,18 @@ import {
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import {
+  adaptiveAdjustmentForProgression,
+  applyDeloadFactorKg,
+  isWarmupOrDropSetType,
   distributeProgressionReps,
   evaluateProgression,
   gymWeightStepsFor,
   snapToWeightStep,
+  progressionModeSchema,
+  type CompletedSetHistory,
   type ExerciseProgressionConfig,
   type LastExercisePerformance,
-  progressionModeSchema,
+  type ProgressionEvaluationResult,
   type ProgressionMode,
 } from '@workspace/shared';
 import {
@@ -78,7 +83,11 @@ import {
   localDateTimeToUtc,
   shouldSuggestVariation,
 } from '@workspace/shared';
-import { fetchWorkoutCoachingSignals } from '@/hooks/Exercises/useWorkoutCoaching';
+import {
+  fetchWorkoutCoachingSettings,
+  fetchWorkoutCoachingSignals,
+  useWorkoutCoachingSettings,
+} from '@/hooks/Exercises/useWorkoutCoaching';
 import { fetchBackupExercise } from '@/hooks/Exercises/backupExercise';
 import { fetchActiveGymForProgression } from '@/hooks/PlateInventory/usePlateInventory';
 import WorkoutPlaybackDialogs from './WorkoutPlaybackDialogs';
@@ -202,6 +211,14 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
   const { t } = useTranslation();
   const { weightUnit, timezone } = usePreferences();
   const { isActingOnBehalf } = useActiveUser();
+  // A resumed draft may carry a variation prompt from when it was on; the
+  // current setting decides whether it shows (the draft itself is not touched).
+  const { data: coachingSettings } = useWorkoutCoachingSettings();
+  // Only after a successful read, so a stored prompt never flashes for someone
+  // who turned it off; an older server that omits the field still counts as on.
+  const variationSuggestionsOn =
+    coachingSettings !== undefined &&
+    coachingSettings.variation_suggestions !== false;
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -248,8 +265,17 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
       return lower === 'warmup' || lower.includes('warm');
     };
 
+    // Deloads round in the lifter's unit; stone users enter pounds.
+    const progressionUnit = weightUnit === 'kg' ? 'kg' : 'lbs';
+
     const evaluateDraftProgression = async () => {
       let hasChanges = false;
+      // Each exercise's progression result, so adaptive coaching can respect
+      // a deload or a failure hold (#3834).
+      const progressionResults = new Map<
+        WorkoutPlaybackExerciseDraft,
+        ProgressionEvaluationResult
+      >();
       const isStandard = (draft.workout_format ?? 'standard') === 'standard';
       // Adaptive coaching (#1560): recent feedback per exercise. A failed
       // fetch just means no adjustments; it never blocks the workout.
@@ -270,6 +296,13 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
           signal,
         ])
       );
+      // The "try a variation?" suggestion can be turned off (#3167); a failed
+      // read leaves it on, as a server without the setting does.
+      const variationsOn = isStandard
+        ? await fetchWorkoutCoachingSettings()
+            .then((settings) => settings.variation_suggestions !== false)
+            .catch(() => true)
+        : true;
 
       const evaluateEngine = async (
         exercise: WorkoutPlaybackExerciseDraft
@@ -285,46 +318,58 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
             );
             if (!stats) return exercise;
             type PreviousSet = {
-              set_type?: string | null;
               setType?: string | null;
+              set_type?: string | null;
               reps?: number | null;
               weight?: number | null;
             };
-            // Working sets only (warm-ups excluded), weights in the display
-            // unit like everything the engine compares.
-            const toPerformance = (
-              sets: readonly PreviousSet[]
-            ): LastExercisePerformance | null => {
-              const working = sets.filter(
-                (s) => !isWarmup(s.set_type ?? s.setType)
-              );
-              if (working.length === 0) return null;
-              const firstWeight = working[0]?.weight;
-              const firstKg = firstWeight ? Number(firstWeight) : 0;
-              return {
-                baseWeight: firstKg > 0 ? weightFromKg(firstKg, weightUnit) : 0,
-                sets: working.map((s, idx) => ({
-                  setNumber: idx + 1,
-                  reps: Number(s.reps) || 0,
-                  weight: s.weight
-                    ? weightFromKg(Number(s.weight), weightUnit)
-                    : 0,
-                })),
-              };
-            };
-            const recentSessions: { sets: PreviousSet[] }[] =
+            const recentSessions: { sets?: PreviousSet[] }[] =
               stats?.recentSessions ?? [];
-            const workingPreviousSets = (
-              (recentSessions[0]?.sets ?? []) as PreviousSet[]
-            ).filter((s) => !isWarmup(s.set_type ?? s.setType));
-            const lastPerf = toPerformance(recentSessions[0]?.sets ?? []);
+            const allPreviousSets = recentSessions[0]?.sets ?? [];
 
-            if (lastPerf) {
-              const baseWeightInDisplayUnit = lastPerf.baseWeight;
+            // Exclude warmup sets from prior session to establish true working baseline.
+            // The stats API sends `setType`; without it every warm-up counted as a
+            // working set and "progressed" the first working sets from warm-up loads.
+            const workingSetsOf = (sets: readonly PreviousSet[]) =>
+              sets.filter((s) => !isWarmup(s.setType ?? s.set_type));
+            const workingPreviousSets = workingSetsOf(allPreviousSets);
+            const toHistory = (
+              sets: readonly PreviousSet[]
+            ): CompletedSetHistory[] =>
+              sets.map((s, idx) => ({
+                setNumber: idx + 1,
+                reps: Number(s.reps) || 0,
+                weight: s.weight
+                  ? weightFromKg(Number(s.weight), weightUnit)
+                  : 0,
+                setType: s.setType ?? s.set_type ?? null,
+              }));
+
+            if (workingPreviousSets.length > 0) {
+              const firstWorking = workingPreviousSets[0];
+              const rawKg = firstWorking?.weight
+                ? Number(firstWorking.weight)
+                : 0;
+              const baseWeightInDisplayUnit =
+                rawKg > 0 ? weightFromKg(rawKg, weightUnit) : 0;
+
+              // Earlier sessions only feed the consecutive-failure count
+              // (#3834); each one's base is its first working set, as here.
               const earlierSessions = recentSessions
                 .slice(1)
-                .map((session) => toPerformance(session.sets))
-                .filter((p): p is LastExercisePerformance => p != null);
+                .map((session) => workingSetsOf(session.sets ?? []))
+                .filter((sets) => sets.length > 0)
+                .map((sets) => ({
+                  baseWeight: sets[0]?.weight
+                    ? weightFromKg(Number(sets[0].weight), weightUnit)
+                    : 0,
+                  sets: toHistory(sets),
+                }));
+              const lastPerf: LastExercisePerformance = {
+                baseWeight: baseWeightInDisplayUnit,
+                sets: toHistory(workingPreviousSets),
+                earlierSessions,
+              };
 
               const progressionMode: ProgressionMode =
                 exercise.progression_mode != null &&
@@ -342,11 +387,34 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
                   ? 'reps'
                   : 'weight';
 
-              // Only count working sets towards targetSets (exclude warmups)
+              // Only working sets are target sets: warm-ups and drop sets are
+              // left out, as the engine leaves them out of the goal.
               const workingCurrentSets = exercise.sets.filter(
-                (s) => !isWarmup(s.set_type)
+                (s) => !isWarmupOrDropSetType(s.set_type)
               );
               const targetSets = workingCurrentSets.length || 3;
+
+              // Today's sets take their prior weight from last session's set
+              // of the same kind and position: working sets from working
+              // sets, drop sets from drop sets (#3834), so a drop set never
+              // stands in for a working set's baseline.
+              const isDropSet = (setType?: string | null) =>
+                isWarmupOrDropSetType(setType) && !isWarmup(setType);
+              const previousOfKind = {
+                working: workingPreviousSets.filter(
+                  (s) => !isDropSet(s.setType ?? s.set_type)
+                ),
+                drop: workingPreviousSets.filter((s) =>
+                  isDropSet(s.setType ?? s.set_type)
+                ),
+              };
+              const pairPreviousSets = () => {
+                const taken = { working: 0, drop: 0 };
+                return (setType?: string | null) => {
+                  const kind = isDropSet(setType) ? 'drop' : 'working';
+                  return previousOfKind[kind][taken[kind]++];
+                };
+              };
               const effectiveRepGoal =
                 exercise.rep_goal ?? (isRangeMode ? 12 : targetSets * 8);
 
@@ -367,37 +435,88 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
                       )
                     : Number(exercise.increment_value) || 2.5,
                 equipmentBrand: exercise.equipment_brand ?? undefined,
+                failuresAllowed: exercise.failures_allowed ?? null,
+                deloadPercent: exercise.deload_percent ?? null,
+                amrapBonusReps: exercise.amrap_bonus_reps ?? null,
+                amrapBonusMultiplier: exercise.amrap_bonus_multiplier ?? null,
+                weightUnit: progressionUnit,
               };
 
-              const progression = evaluateProgression(
-                config,
-                lastPerf,
-                earlierSessions
-              );
+              const progression = evaluateProgression(config, lastPerf);
+              progressionResults.set(exercise, progression);
 
-              // Weight moves by the increment on a load increase, or down to
-              // the suggested weight on a stall deload; each working set
-              // moves from its own prior weight, so pyramids keep their shape.
-              const weightDelta =
-                progression.status === 'PROGRESSION_WEIGHT_INCREASE' &&
-                config.incrementType === 'weight'
-                  ? config.incrementValue
-                  : progression.status === 'DELOAD'
-                    ? progression.suggestedWeight - baseWeightInDisplayUnit
-                    : 0;
               const weightSteps = gymWeightStepsFor(
                 activeGym,
                 exercise.exercise_id,
                 exercise.equipment,
-                weightUnit === 'lbs' ? 'lbs' : 'kg'
+                progressionUnit
               );
+
+              // Deload (#3834): each working set drops from its own prior
+              // weight, rounded down to a loadable step (or gym step if one
+              // is defined for this exercise).
+              if (
+                progression.status === 'DELOAD' &&
+                progression.loadFactor != null
+              ) {
+                const loadFactor = progression.loadFactor;
+                hasChanges = true;
+                const previousFor = pairPreviousSets();
+                return {
+                  ...exercise,
+                  sets: exercise.sets.map((s) => {
+                    if (isWarmup(s.set_type)) return s;
+                    const previousSet = previousFor(s.set_type);
+                    // A drop set with no drop set last time keeps its plan.
+                    if (!previousSet && isDropSet(s.set_type)) return s;
+                    const previousKg = previousSet?.weight
+                      ? Number(previousSet.weight)
+                      : rawKg;
+                    if (!(previousKg > 0)) return s;
+                    if (!weightSteps) {
+                      return {
+                        ...s,
+                        weight: applyDeloadFactorKg(
+                          previousKg,
+                          loadFactor,
+                          progressionUnit
+                        ),
+                      };
+                    }
+                    const deloadedDisplay = weightFromKg(
+                      previousKg * loadFactor,
+                      weightUnit
+                    );
+                    return {
+                      ...s,
+                      weight: weightToKgLocal(
+                        snapToWeightStep(deloadedDisplay, weightSteps, 'down'),
+                        weightUnit
+                      ),
+                    };
+                  }),
+                };
+              }
+
+              // Weight moves by the increment (or bonus multiple on AMRAP) on
+              // a load increase; each set moves from its own prior set of the
+              // same kind, so pyramids keep their shape and drop sets never
+              // stand in for working sets.
               let sets = exercise.sets;
-              if (weightDelta !== 0 && baseWeightInDisplayUnit > 0) {
-                let workingIndex = 0;
+              const isWeightIncrease =
+                (progression.status === 'PROGRESSION_WEIGHT_INCREASE' ||
+                  progression.status === 'PROGRESSION_BONUS_INCREASE') &&
+                config.incrementType === 'weight';
+              if (isWeightIncrease && baseWeightInDisplayUnit > 0) {
+                const weightDelta =
+                  config.incrementValue *
+                  (progression.incrementMultiplier ?? 1);
+                const previousFor = pairPreviousSets();
                 sets = sets.map((s) => {
                   if (isWarmup(s.set_type)) return s;
-                  const previousSet = workingPreviousSets[workingIndex];
-                  workingIndex += 1;
+                  const previousSet = previousFor(s.set_type);
+                  // A drop set with no drop set last time keeps its plan.
+                  if (!previousSet && isDropSet(s.set_type)) return s;
                   const previousWeightInDisplayUnit = previousSet?.weight
                     ? weightFromKg(Number(previousSet.weight), weightUnit)
                     : baseWeightInDisplayUnit;
@@ -405,7 +524,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
                     snapToWeightStep(
                       Math.max(0, previousWeightInDisplayUnit + weightDelta),
                       weightSteps,
-                      weightDelta > 0 ? 'up' : 'down'
+                      'up'
                     ),
                     weightUnit
                   );
@@ -415,8 +534,9 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
 
               // Rep targets per working set: a raised goal (fixed mode is per
               // set, the others split a session total), or the bottom of the
-              // range after double/triple moves on. Triple can add a set,
-              // copied from the last working set.
+              // range after double/triple moves on. Warm-ups and drop sets
+              // keep their reps. Triple can add a set, copied from the last
+              // working set.
               const repTargets = distributeProgressionReps(
                 progression,
                 progressionMode,
@@ -425,7 +545,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
               if (repTargets) {
                 const lastWorking = [...sets]
                   .reverse()
-                  .find((s) => !isWarmup(s.set_type));
+                  .find((s) => !isWarmupOrDropSetType(s.set_type));
                 if (
                   lastWorking &&
                   repTargets.length > workingCurrentSets.length
@@ -444,7 +564,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
                 }
                 let workingSetCounter = 0;
                 sets = sets.map((s) => {
-                  if (isWarmup(s.set_type)) return s;
+                  if (isWarmupOrDropSetType(s.set_type)) return s;
                   const setReps = repTargets[workingSetCounter] ?? s.reps;
                   workingSetCounter++;
                   return { ...s, reps: setReps };
@@ -485,15 +605,17 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
           original.exercise_id != null
             ? signalById.get(original.exercise_id)
             : undefined;
-        const suggestVariation = shouldSuggestVariation(
-          signal,
-          original.mechanic
-        );
+        const suggestVariation =
+          variationsOn && shouldSuggestVariation(signal, original.mechanic);
         const withVariation = suggestVariation
           ? { ...usual, suggest_variation: true }
           : usual;
         if (original.sets.some((s) => s.completed)) return usual;
-        const adjustment = decideAdaptiveAdjustment(signal);
+        // A deload turns coaching off; a hold cancels a coaching increase.
+        const adjustment = adaptiveAdjustmentForProgression(
+          decideAdaptiveAdjustment(signal),
+          progressionResults.get(original)
+        );
         const engineChanged = engineResult !== original;
         // Nothing to add when the engine is already stepping up.
         if (!adjustment.reason || (adjustment.addIncrement && engineChanged)) {
@@ -1402,6 +1524,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
         )}
 
       <WorkoutPlaybackExercisesList
+        variationSuggestionsOn={variationSuggestionsOn}
         exercises={draft.exercises}
         setNotesVisibility={setNotesVisibility}
         onToggleSetNotesVisibility={toggleSetNotesVisibility}

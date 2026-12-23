@@ -1,5 +1,27 @@
 {
   "recipeImport": {
+    "weightHelpLabel": "About finished cooked weight",
+    "removeIngredient": "Remove {{name}}",
+    "columnActions": "Actions",
+    "columnIngredient": "Recipe ingredient",
+    "columnMatched": "Matched food & amount",
+    "confirmAllSuggested": "Confirm all suggested",
+    "hideAlternatives": "Hide other matches",
+    "ingredientCount_one": "{{count}} ingredient",
+    "ingredientCount_other": "{{count}} ingredients",
+    "matchingProgress": "Matching {{done}}/{{total}}…",
+    "noFoodMatchedYet": "No food matched yet — search or run suggestions.",
+    "otherMatches_one": "{{count}} other match",
+    "otherMatches_other": "{{count}} other matches",
+    "perServingPreview": "Per serving",
+    "suggestingProgress": "Suggesting {{done}}/{{total}}…",
+    "macroProteinShort": "P {{value}} g",
+    "macroCarbsShort": "C {{value}} g",
+    "macroFatShort": "F {{value}} g",
+    "macroProteinVerbose": "{{value}} g protein",
+    "macroCarbsVerbose": "{{value}} g carbs",
+    "macroFatVerbose": "{{value}} g fat",
+    "perServingSuffix": "per serving",
     "inactive": "Inactive",
     "inactiveManagement": "Activate this provider in Settings to import recipes. Saved choices can still be managed here.",
     "syncEnergy": "Energy",
@@ -42,7 +64,7 @@
     "confirmSync": "Confirm nutrition sync",
     "syncReviewHelp": "Review and confirm the current saved meal nutrition before updating Mealie. Diary changes are separate.",
     "syncNeedsCompleteMeal": "Review the saved meal ingredients and complete their nutrition before syncing.",
-    "sourceIngredient": "Mealie ingredient",
+    "sourceIngredient": "Source ingredient",
     "savedChoice": "Saved choice",
     "savedSuggestion": "Suggested from a previous import",
     "confirmSavedChoice": "Confirm saved choice",
@@ -73,13 +95,13 @@
     "nutritionSummary": "Whole-recipe nutrition preview",
     "totalEnergyNutrition": "{{calories}} {{energyUnit}} · P {{protein}} g · C {{carbs}} g · F {{fat}} g",
     "nutritionPending": "Confirm all ingredients with complete nutrition and compatible units to preview recipe totals. Unknown values are not counted as zero.",
-    "title": "Import Mealie ingredients",
-    "description": "Create a reusable meal from a Mealie recipe using nutrient-backed foods. Nutrition sync is a separate action after saving.",
-    "provider": "Mealie provider",
-    "selectProvider": "Choose a Mealie provider",
+    "title": "Import recipe ingredients",
+    "description": "Create a reusable meal from a recipe using nutrient-backed foods. Mealie nutrition sync is a separate action after saving.",
+    "provider": "Recipe provider",
+    "selectProvider": "Choose a recipe provider",
     "loadingProviders": "Loading providers…",
-    "configureProvider": "Add an active personal Mealie provider in Settings → External Providers first.",
-    "searchRecipes": "Search Mealie recipes",
+    "configureProvider": "Add an active personal Mealie, Tandoor or Norish provider in Settings → External Providers first.",
+    "searchRecipes": "Search recipes",
     "search": "Search",
     "explicitUnitAmount": "Enter the whole-recipe amount in {{unit}} or provide an explicit unit conversion. The source amount is not converted across incompatible units.",
     "loadingRecipes": "Loading recipes…",
@@ -141,7 +163,7 @@
     "recipeYield_one": "Recipe makes {{servings}} serving",
     "recipeYield_other": "Recipe makes {{servings}} servings",
     "noDeclaredNutrition": "No declared nutrition",
-    "missingNutritionHint": "This Mealie recipe has no declared nutrition. Calculate it from matched ingredients.",
+    "missingNutritionHint": "This recipe has no declared nutrition. Calculate it from matched ingredients.",
     "importAsMeal": "Import ingredients as a meal",
     "searchMacros": "Protein {{protein}} g · Carbs {{carbs}} g · Fat {{fat}} g"
   },
@@ -1153,6 +1175,7 @@
     "symptoms": "Symptoms",
     "sparkyFitnessV": "SparkyFitness v{{version}}",
     "labs": "Lab results",
+    "immunizations": "Immunizations",
     "challenges": "Challenges"
   },
   "nutrition": {
@@ -1226,7 +1249,9 @@
     "useExternalBmr": "Use measured BMR from check-ins and synced devices",
     "useExternalBmrHint": "Off by default — your chosen formula is always used until you turn this on. When enabled, a BMR recorded on a check-in or synced from a smart scale or health provider replaces the formula for that day, provided it is physiologically plausible for you. Some devices report BMR as a running daily total rather than a rate, which is why this is opt-in.",
     "adjustMacrosWithExercise": "Adjust percentage macro goals with exercise calories",
-    "adjustMacrosWithExerciseHint": "Increase protein, carbohydrate and fat targets using your saved percentages when exercise adds calories to your daily budget. Respects exercise earn-back settings. Goals entered in grams stay unchanged. Changes apply from today; earlier days keep their setting."
+    "adjustMacrosWithExerciseHint": "Increase protein, carbohydrate and fat targets using your saved percentages when exercise adds calories to your daily budget. Respects exercise earn-back settings. Goals entered in grams stay unchanged. Changes apply from today; earlier days keep their setting.",
+    "autoUpdateMacrosWithWeighIn": "Auto-update g/kg macro goals after weigh-ins",
+    "autoUpdateMacrosWithWeighInHint": "Automatically recalculate body-weight (g/kg) macro targets when a new weigh-in is logged or synced. Gram and percentage goals stay unchanged. Changes apply from today; earlier days keep their setting."
   },
   "aboutDialog": {
     "title": "About SparkyFitness",
@@ -1411,6 +1436,11 @@
       "remaining2": "remaining {{energyUnitString}}",
       "bmrMeasured": "BMR: {{bmr}} {{energyUnit}} (Measured)",
       "bmrAlgorithm": "BMR: {{bmr}} {{energyUnit}} (Algorithm)"
+    },
+    "vo2Estimate": {
+      "include": "Use in VO₂ max estimate",
+      "hint": "Turn off for a race, a trail run or a run with a bad heart rate reading. It still counts as a run everywhere else.",
+      "saveError": "Failed to update the VO2 max estimate."
     },
     "calorieLink": {
       "action": "Link a synced workout",
@@ -2164,6 +2194,12 @@
       "male": "Male",
       "female": "Female",
       "other": "Other",
+      "menstruationStatus": "Menstruation status",
+      "menstruationNotSet": "Not set",
+      "menstruating": "Menstruating",
+      "notMenstruating": "No periods (e.g. continuous birth control)",
+      "postmenopausal": "Postmenopausal",
+      "menstruationStatusHint": "Optional. Only the D-A-CH and EFSA nutrient options read it, to pick the matching reference value.",
       "bio": "Bio",
       "tellAboutYourself": "Tell us about yourself",
       "saveProfile": "Save Profile",
@@ -2254,10 +2290,22 @@
       "feetInches": "Feet & Inches (ft/in)",
       "firstDayOfWeek": "Start Day of the Week",
       "joules": "Joules (kJ)",
+      "noLanguageFound": "No language found.",
       "noTimezoneFound": "No timezone found.",
       "chartScaleMode": "Chart Scale Mode",
       "chartScalePoint": "Evenly spaced (every entry gets the same width)",
       "chartScaleTime": "Time proportional (gaps between entries are visible)",
+      "weightTrendSmoothing": "Weight trend smoothing",
+      "weightTrendSma": "7-day average (default)",
+      "weightTrendEma": "Exponential moving average",
+      "weightTrendSmoothingHint": "How the weight trend line and goal projection on your charts are smoothed. This changes only how charts look; your calorie targets use their own calculation.",
+      "weightTrendEmaAlpha": "Share of each new day's weight",
+      "weightTrendEmaAlphaValue": "{{percent}}% of each new day",
+      "weightTrendEmaSmoother": "Smoother",
+      "weightTrendEmaQuicker": "Quicker",
+      "weightTrendEmaHint": "Each new weigh-in moves the trend by this share of the way to it. Higher reacts sooner; lower hides more day-to-day noise.",
+      "searchLanguages": "Search languages...",
+      "selectLanguage": "Select language...",
       "searchTimezones": "Search timezones...",
       "selectTimezone": "Select timezone...",
       "standardDrinkUnit": "Standard Drink Unit",
@@ -2990,6 +3038,45 @@
         "description": "Import workouts and activity data from binary .fit files.",
         "title": "Workout Activities (FIT)"
       },
+      "clinical": {
+        "launcherTitle": "C-CDA Health Records",
+        "launcherDescription": "Import vitals and lab panels from MyChart C-CDA XML or Lucy .zip packages.",
+        "title": "Import C-CDA Clinical Records",
+        "description": "Upload a C-CDA XML export (e.g. Epic MyChart DOC*.XML) or a Lucy .zip archive to import vitals and historical lab panels.",
+        "selectFilePrompt": "Drag & drop or choose an uncompressed C-CDA .xml file or MyChart Lucy .zip archive",
+        "dropPrompt": "Drop your C-CDA file here",
+        "chooseFile": "Choose File",
+        "documentsDetected": "{{count}} document(s) detected",
+        "countsSummary": "{{vitals}} vitals · {{labs}} lab results",
+        "countsSummaryAll": "{{vitals}} vitals · {{labs}} lab results · {{immunizations}} vaccines",
+        "countsSummaryImmunizations": "{{vitals}} vitals · {{immunizations}} vaccines",
+        "toggleImmunizations": "Toggle immunizations import",
+        "immunizationsTab": "Immunizations",
+        "noImmunizations": "No immunizations found in document",
+        "vaccine": "Vaccine",
+        "dose": "Dose",
+        "recordsDetected": "{{count}} records detected",
+        "toggleVitals": "Toggle vitals import",
+        "toggleLabs": "Toggle labs import",
+        "vitalsTab": "Vitals",
+        "labsTab": "Lab Results",
+        "samplePreviewTitle": "Data Sample Preview",
+        "samplePreviewHint": "Showing first {{count}} records",
+        "importCountButton": "Import {{count}} Records",
+        "noVitals": "No vitals found in document",
+        "noLabs": "No lab results found in document",
+        "noRowsSelected": "Nothing selected for import",
+        "importSuccess": "Imported {{vitals}} vital(s), {{labs}} lab result(s) and {{immunizations}} vaccine(s)",
+        "importSuccessWithReasons": "Imported {{vitals}} vital(s), {{labs}} lab result(s) and {{immunizations}} vaccine(s) ({{reasons}} skipped)",
+        "launcherDescriptionVitalsOnly": "Import vitals from MyChart C-CDA XML or Lucy .zip packages.",
+        "duplicatesSkipped": "{{count}} duplicate",
+        "futureSkipped": "{{count}} dated in the future",
+        "nonNumericSkipped": "{{count}} non-numeric",
+        "rangeInvalidSkipped": "{{count}} invalid range",
+        "partialImportWithErrors": "{{success}}. Errors: {{errors}}",
+        "importFailed": "Failed to import clinical records",
+        "readFailed": "Failed to read clinical health document"
+      },
       "importButton": "Import",
       "title": "Data Import"
     },
@@ -3169,7 +3256,16 @@
       "title": "Passkeys",
       "unnamed": "Unnamed Passkey",
       "yourPasskeys": "Your Registered Passkeys",
-      "addedOn2": "Added on {{format}}"
+      "addedOn2": "Added on {{format}}",
+      "reauth": {
+        "title": "Sign in again to add a passkey",
+        "description": "For security, adding a passkey needs a sign-in from the last 24 hours.",
+        "password": "Password",
+        "continue": "Continue",
+        "ssoHint": "No password because you sign in with SSO?",
+        "signOut": "Sign out and sign in again",
+        "needsFullSignIn": "Your account uses two-factor sign-in. Sign out and sign in again, then add the passkey."
+      }
     },
     "tabs": {
       "developerIntegrations": "Developer & Integrations",
@@ -3260,6 +3356,9 @@
       "vitaminTitle": "Vitamin Calculation Algorithm",
       "selectVitamin": "Select Vitamin Algorithm",
       "vitaminHint": "Algorithm for calculating Vitamin A and C targets.",
+      "vitaminLabels": {
+        "EFSA_DRV": "EFSA Dietary Reference Values (vitamin A as RE)"
+      },
       "sugarTitle": "Sugar Calculation Algorithm",
       "selectSugar": "Select Sugar Algorithm",
       "sugarHint": "Maximum sugar intake as a percentage of total calories.",
@@ -3276,6 +3375,8 @@
         "HEART_HEALTH": "Heart Health (Low Sodium)",
         "IMMUNE_SUPPORT": "Immune Support",
         "ANTIOXIDANT_FOCUS": "Antioxidant Focus",
+        "DACH_REFERENCE": "D-A-CH Reference Values (DGE/ÖGE)",
+        "EFSA_DRV": "EFSA Dietary Reference Values",
         "WHO_GUIDELINES": "WHO Guidelines (10% max)",
         "LOW_CARB_KETO": "Low-Carb/Keto (5% max)",
         "BALANCED": "Balanced (15% max)",
@@ -3744,11 +3845,23 @@
       "labResults": {
         "description": "Record blood tests and follow each marker over time."
       },
+      "immunizations": {
+        "description": "Keep a record of the vaccines you have had, with dose, lot and next-due date."
+      },
       "oralCare": {
         "description": "Log brushing, flossing and the rest, with a daily goal and a streak."
       },
+      "fasting": {
+        "description": "Time your fasts, with a goal, a history and a report. Mood check-ins stay in Check-In, and a fast already running keeps running."
+      },
+      "mindfulness": {
+        "description": "Log breathing and meditation sessions, with a breathing pacer and a meditation timer."
+      },
       "aiCoaches": {
         "description": "AI coaches that watch your food, training and sleep and send a short message when something is worth saying. Set them up in Settings → Wellness → Coaches."
+      },
+      "bloodPressure": {
+        "description": "Log blood pressure readings and follow the trend in Check-In."
       }
     },
     "googleSheetsSetup": {
@@ -3797,6 +3910,27 @@
       "step3Title": "3. Connect inside your Google Sheet",
       "step3Description": "In the spreadsheet menu bar, click <strong>SparkyFitness → Connect / Settings...</strong> and paste your Server URL and read-only API key. The first time you run it, Google asks you to approve the script for this sheet (if Google shows an unverified warning, choose <strong>Advanced → Go to...</strong>). Your tabs fill right away and refresh automatically every day.",
       "oauthFallbackNote": "Hosting SparkyFitness strictly on a private local network (LAN / Tailscale) that Google cannot reach? Use the direct Google Cloud OAuth connection under <link>Developer & Integrations → Food & Exercise Data Providers</link> instead."
+    },
+    "foodLogging": {
+      "title": "Food logging",
+      "hint": "These save as soon as you change them.",
+      "quantityLabel": "Starting quantity when logging a food",
+      "quantity": {
+        "current": "The serving's size (usually 100 g)",
+        "serving": "The food's labelled serving, when it has one",
+        "lastUsed": "The amount I logged last time",
+        "blank": "Empty, I type the amount"
+      },
+      "displayLabel": "Nutrient totals on the Diary",
+      "display": {
+        "consumed": "Eaten so far",
+        "remaining": "Left for today",
+        "both": "Eaten and left"
+      },
+      "shareFoods": "Share new foods publicly by default",
+      "shareFoodsHint": "The switch on a new food starts on. You can still change it for each food.",
+      "shareExercises": "Share new exercises publicly by default",
+      "shareExercisesHint": "The switch on a new exercise starts on. You can still change it for each exercise."
     }
   },
   "admin": {
@@ -3863,7 +3997,7 @@
       "runManualBackup": "Run Manual Backup Now",
       "downloadBackup": "Download Backup",
       "availableBackups": "Available Backups",
-      "availableBackupsDescription": "Choose a backup file to download.",
+      "availableBackupsDescription": "Choose a backup file to download or restore.",
       "noBackupsFound": "No backup files found.",
       "backupCount_one": "{{count}} backup",
       "backupCount_other": "{{count}} backups",
@@ -3879,6 +4013,9 @@
       "backupSuccess": "Backup completed successfully.",
       "backupFailed": "Manual backup failed.",
       "restoreBackup": "Restore Backup",
+      "restore": "Restore",
+      "restoreBackupFile": "Restore {{fileName}}",
+      "restoreStoredBackupConfirm": "Restore {{fileName}}? This replaces current data with the contents of the selected backup.",
       "restoreWarningImportant": "Important Note:",
       "restoreWarningImportantText": "This backup functionality is new and should be used with caution. While it creates a backup, it's highly recommended to create additional backups independently of this application. Always follow the 3-2-1 backup strategy (3 copies of your data, on 2 different media, with 1 copy offsite) to ensure data safety. The functionality of restore may not work properly in all scenarios, so do not rely solely on this in-app backup.",
       "restoreWarningCaution": "WARNING:",
@@ -4023,6 +4160,15 @@
   "goals": {
     "goalsSettings": {
       "title": "Goals Settings",
+      "unit": "unit",
+      "unitGramsShort": "g",
+      "unitPercentShort": "%",
+      "unitGPerKgShort": "g/kg",
+      "referenceWeight": "Reference Weight",
+      "useLatestWeighIn": "Use latest weigh-in ({{weight}} {{unit}})",
+      "referenceWeightRequired": "Enter a reference weight to calculate g/kg targets.",
+      "calculatedMacroGrams": "= {{grams}} g",
+      "macroCaloriesSummary": "Macro total: {{energy}} {{unit}}",
       "cascadingGoals": "Cascading Goals",
       "dailyNutritionGoals": "Daily Nutrition Goals",
       "changesCascadeInfo": "(Updates your daily goals for the next 6 months or until your next scheduled goal change)",
@@ -4286,7 +4432,13 @@
     "nextDay": "Next Day",
     "average": "Avg",
     "range": "Range",
-    "undo": "Undo"
+    "undo": "Undo",
+    "changeFile": "Change File",
+    "importing": "Importing...",
+    "notice": "Notice",
+    "type": "Type",
+    "unit": "Unit",
+    "value": "Value"
   },
   "diary": {
     "nutritionSummary": "Nutrition Summary",
@@ -4829,7 +4981,10 @@
       "custom": "Or set the size",
       "ofCurrent": "% of what is logged now",
       "apply": "Change portions"
-    }
+    },
+    "left": "left",
+    "tapToChangeView": "Tap to switch between eaten, left and both",
+    "overTheGoal": "over the goal of {{goal}}{{unit}}"
   },
   "nutrientGoalDirection": {
     "min": "Min",
@@ -5113,16 +5268,18 @@
     "muscleMass": "Muscle Mass",
     "recentFasts": "Recent Fasts",
     "recentFastsDescription": "Your latest fasting logs and status.",
-    "recentMeasurementsDescription": "Your latest logs including measurements, completed fasts, and synced health data.",
+    "recentMeasurementsDescription": "Your latest logged weight, body metrics, and custom categories.",
     "stressLevel": "Stress Level",
     "tabs": {
       "fasting": "Fasting & Mood",
+      "mood": "Mood",
       "measurements": "Measurements",
       "mindfulness": "Mindfulness",
       "photos": "Photos",
       "sleep": "Sleep",
       "symptoms": "Symptoms",
-      "oralCare": "Oral care"
+      "oralCare": "Oral care",
+      "bloodPressure": "Blood pressure"
     },
     "noRecentActivity": "No recent activity found.",
     "healthDataImportCSV": {
@@ -5240,6 +5397,8 @@
     "duration2": "Duration:",
     "timeAsleep2": "Time Asleep:",
     "sleepScore2": "Sleep Score:",
+    "sleepScoreFrom": "Sleep Score ({{source}}):",
+    "sleepScoreSparky": "Sleep Score (Sparky):",
     "source2": "Source:",
     "deep2": "Deep:",
     "light2": "Light:",
@@ -5787,6 +5946,206 @@
     "sleepTab": "Sleep",
     "tableTab": "Table View",
     "compareTab": "Compare",
+    "customTab": "Custom",
+    "custom": {
+      "loadListFailed": "Couldn't load your saved reports.",
+      "loadDataFailed": "Couldn't load the data for this report.",
+      "deleted": "Report deleted.",
+      "deleteFailed": "Couldn't delete this report.",
+      "metrics": {
+        "expenditure": "Estimated expenditure",
+        "weight": "Weight",
+        "fiber": "Fibre",
+        "sugars": "Sugars",
+        "sodium": "Sodium",
+        "saturatedFat": "Saturated fat",
+        "cholesterol": "Cholesterol",
+        "potassium": "Potassium",
+        "calcium": "Calcium",
+        "iron": "Iron",
+        "water": "Water drunk",
+        "bodyFat": "Body fat",
+        "waist": "Waist",
+        "neck": "Neck",
+        "hips": "Hips",
+        "bodyWater": "Body water",
+        "bmr": "BMR",
+        "systolic": "Blood pressure (top number)",
+        "diastolic": "Blood pressure (bottom number)",
+        "bloodGlucose": "Blood glucose",
+        "bodyTemperature": "Body temperature",
+        "fastingHours": "Fasting duration",
+        "maxStressLevel": "Peak stress level",
+        "bodyBatteryMax": "Body battery (peak)",
+        "bodyBatteryMin": "Body battery (lowest)",
+        "bodyBatteryCharged": "Body battery charged",
+        "bodyBatteryDrained": "Body battery drained",
+        "floorsAscended": "Floors climbed",
+        "readinessScore": "Training readiness",
+        "chronicTrainingLoad": "Fitness (CTL)",
+        "acuteTrainingLoad": "Fatigue (ATL)",
+        "acwrRatio": "Acute:chronic workload ratio",
+        "exerciseCalories": "Exercise calories burned",
+        "exerciseDistance": "Exercise distance",
+        "workoutCount": "Workouts",
+        "elevationGain": "Elevation gain",
+        "respirationRate": "Respiration rate",
+        "awakeSleepMinutes": "Awake during sleep",
+        "sleepEfficiency": "Sleep efficiency",
+        "sleepStress": "Sleep stress",
+        "awakeCount": "Awake count",
+        "spo2": "Overnight SpO2",
+        "lowestSpo2": "Lowest SpO2",
+        "medicationDoses": "Medication doses taken",
+        "medicationAdherence": "Medication adherence",
+        "glp1DoseMg": "GLP-1 / injection dose",
+        "symptomSeverity": "Symptom severity",
+        "peakSymptomSeverity": "Peak symptom severity",
+        "symptomCount": "Symptom episodes",
+        "oralCareSessions": "Oral care sessions",
+        "brushingMinutes": "Brushing duration"
+      },
+      "showTrend": "Draw a straight trend line through this series",
+      "daysUnit": "days",
+      "summary": {
+        "title": "Summary",
+        "series": "Series",
+        "average": "Average",
+        "lowest": "Lowest",
+        "highest": "Highest",
+        "change": "Change",
+        "trend": "Trend",
+        "perDay": "{{value}} per day",
+        "perWeek": "{{value}} per week",
+        "perMonth": "{{value}} per month",
+        "needsMore": "Needs at least 3 points"
+      },
+      "bucket": {
+        "day": "Day",
+        "week": "Week starting",
+        "month": "Month"
+      },
+      "exportTable": "Export table (CSV)",
+      "exportDaily": "Export daily values (CSV)",
+      "deleteReport": "Delete report",
+      "groupedBy": "Grouped by {{bucket}}. Showing the dates chosen above.",
+      "byDay": "day",
+      "byWeek": "week",
+      "byMonth": "month",
+      "rangeTooLong": "This range is longer than {{days}} days. Pick a shorter one to see the report.",
+      "noData": "Nothing to show for these metrics in this date range.",
+      "rightAxisTag": "· right scale",
+      "ownerOnly": "Custom reports are personal, so they are only available on your own account.",
+      "deleteTitle": "Delete this report?",
+      "deleteBody": "\"{{name}}\" will be removed. Your data is not affected.",
+      "emptyTitle": "Build your own report",
+      "emptyBody": "Plot any of your metrics together, group them by day, week or month, and add a formula such as protein per kilo of body weight. Saved reports stay here and use the date range above.",
+      "createFirst": "Create a report",
+      "pickReport": "Choose a report",
+      "newReport": "New report",
+      "editTitle": "Edit report",
+      "newTitle": "New report",
+      "builderIntro": "Pick what to plot, how to group the days, and optionally add a formula built from your other series. The date range is the one chosen at the top of Reports.",
+      "startFromExample": "Start from an example",
+      "name": "Report name",
+      "groupBy": "Group by",
+      "groupDay": "Day",
+      "groupWeek": "Week",
+      "groupMonth": "Month",
+      "groupHint": "A week or month combines its days: minutes and volume add up, levels such as weight or mood are averaged.",
+      "seriesName": "Name",
+      "seriesSource": "Plots",
+      "sourceMetric": "A metric",
+      "sourceFormula": "A formula",
+      "removeSeries": "Remove this series",
+      "metric": "Metric",
+      "selectMetric": "Select a metric...",
+      "category": "Category",
+      "allCategories": "All categories",
+      "formula": "Formula",
+      "suggestions": "Matching fields",
+      "inThisReport": "In this report",
+      "formulaHint": "Start typing a metric's name to see matches, for example protein / weight. Use numbers, + - * / ^ and ( ). Functions: {{functions}}. It is worked out for each day, week or month from that period's own values.",
+      "insertMetric": "Insert a metric",
+      "searchMetrics": "Search metrics...",
+      "noMatchingMetrics": "No matching metrics.",
+      "axis": "Scale",
+      "axisLeft": "Left scale",
+      "axisRight": "Right scale",
+      "chartType": "Drawn as",
+      "chartLine": "Line",
+      "chartSmooth": "Smooth line",
+      "chartStep": "Step line",
+      "chartBar": "Bars",
+      "chartArea": "Area",
+      "chartScatter": "Scatter points",
+      "smoothing": "Smoothing",
+      "smoothingNone": "No smoothing",
+      "smoothingSma": "Simple moving average",
+      "smoothingEma": "Exponential average",
+      "smoothingPolynomial": "Polynomial curve",
+      "smaWindow": "Points in moving average",
+      "polyOrder": "Polynomial order",
+      "showMarkers": "Mark data points",
+      "markersLabel": "Data points",
+      "markersAuto": "Auto (≤ 40 points)",
+      "markersAlways": "Always show",
+      "markersHide": "Hide",
+      "alsoShowIn": "Also show in report tabs",
+      "idInFormulas": "Name in formulas",
+      "idInvalid": "Use lower case letters, digits and underscores, starting with a letter (up to 24).",
+      "idIsFunction": "\"{{id}}\" is the name of a formula function.",
+      "idDuplicate": "Two series are both called \"{{id}}\".",
+      "formulaNeedsMetricName": "A formula must use at least one metric.",
+      "formulaDefaultLabel": "Formula",
+      "labelRequired": "Give this series a name.",
+      "colour": "Colour",
+      "colourN": "Colour {{n}}",
+      "addSeries": "Add a series",
+      "nameTaken": "You already have a report with this name.",
+      "limitReached": "You can save up to 50 reports. Delete one to make room.",
+      "saveFailed": "Couldn't save this report.",
+      "formulaErrors": {
+        "empty": "Enter a formula",
+        "tooLong": "A formula can be at most {{limit}} characters",
+        "badNumber": "\"{{token}}\" is not a number",
+        "badChar": "\"{{token}}\" is not allowed here",
+        "tooManyNodes": "This formula is too long",
+        "tooDeep": "This formula is nested too deeply",
+        "unknownFunction": "\"{{name}}\" is not a function. You can use: {{allowed}}",
+        "unknownMetric": "\"{{name}}\" is not a metric or one of your series. Pick one from Insert a metric.",
+        "wrongArity": "{{name}} takes {{min}} to {{max}} values",
+        "missingCloseParen": "Expected a closing \")\"",
+        "unexpectedEnd": "The formula ends too soon",
+        "unexpectedToken": "Unexpected \"{{token}}\""
+      },
+      "templates": {
+        "proteinPerWeight": {
+          "title": "Protein per body weight",
+          "description": "Weekly protein divided by weekly weight, to see whether intake keeps up as you lose or gain."
+        },
+        "intakeVsExpenditure": {
+          "name": "Intake against estimated expenditure",
+          "description": "What you ate against what the app estimates you burn, and the gap between them each week."
+        },
+        "weightAndCalories": {
+          "name": "Weight and calories",
+          "description": "Your scale weight beside your average intake, to see how one follows the other."
+        },
+        "bloodPressure": {
+          "name": "Blood pressure over time",
+          "description": "Both blood pressure numbers by week, each with a straight trend line."
+        },
+        "labels": {
+          "protein": "Protein",
+          "proteinPerWeight": "Protein per body weight",
+          "weight": "Weight",
+          "calories": "Calories eaten",
+          "expenditure": "Estimated expenditure",
+          "gap": "Eaten minus burned"
+        }
+      }
+    },
     "customMeasurementsTitle": "Custom Measurements",
     "errorLoadingReports": "Failed to load reports.",
     "noData": "No Data",
@@ -6031,6 +6390,36 @@
     "customMeasurementChartTitle": "{{categoryName}} ({{measurementType}})",
     "dailyAverages": "Daily Averages",
     "dailySteps": "Daily Steps",
+    "expenditure": {
+      "title": "Expenditure",
+      "subtitle": "Your estimated daily energy burn, worked out from your weight and food logs. An estimate, not a measurement.",
+      "loadFailed": "Couldn't load your expenditure estimate.",
+      "estimate": "Estimated burn",
+      "formulaEstimate": "Formula estimate",
+      "avgIntake": "Average intake",
+      "target": "Calorie target",
+      "weightTrend": "Weight trend",
+      "capped": "Held to within {{value}} {{unit}} of the formula estimate",
+      "cappedLegend": "Held within {{value}} {{unit}} of the formula",
+      "rangeTooLong": "Pick a range of up to {{days}} days to see the expenditure estimate.",
+      "limitAbove": "Held at the limit: your logs point higher, but the estimate may sit at most {{value}} {{unit}} from the formula for your profile. Check that your activity level is not set too low.",
+      "limitBelow": "Held at the limit: your logs point lower, but the estimate may sit at most {{value}} {{unit}} from the formula for your profile. Check that your activity level is not set too high.",
+      "limitUnknown": "Held at the limit: the estimate may sit at most {{value}} {{unit}} from the formula for your profile. Check your activity level.",
+      "now": "Now: {{value}} {{unit}} a day",
+      "lastWeighIn": "Last weigh-in {{days}} days ago",
+      "emptyTitle": "Not enough data in this range yet",
+      "emptyBody": "A personal estimate needs at least {{weighIns}} weigh-ins spread over {{span}} days and {{calorieDays}} days of food logged. Until then the app uses a formula based on your profile.",
+      "emptyProgress": "Counted so far: {{weighIns}} weigh-ins and {{calorieDays}} days of food.",
+      "weeklyNote": "One point a week for a range this long. The estimate cannot change much faster than that. It is worked out again each time from your logs and the calorie settings you had then, so fixing an old entry redraws the past.",
+      "dailyNote": "Each day is worked out again from your logs and the calorie settings you had then, so fixing an old entry redraws the past.",
+      "state": {
+        "measured": "Adaptive estimate",
+        "learning": "Still learning",
+        "held": "Carried forward (no recent weigh-in)",
+        "fading": "Fading back toward the formula",
+        "fallback": "Formula estimate (not measured)"
+      }
+    },
     "daysCounted": "Counted {{counted}} days",
     "daysInTargetRange": "{{inRange}} of {{total}} days in range",
     "daysCountedNoGoal": "Counted {{counted}} of {{total}} days — days without a {{nutrient}} goal, or with nothing logged, are excluded",
@@ -6222,6 +6611,9 @@
     "title": "Last Night's Sleep",
     "duration": "Duration",
     "score": "Sleep Score",
+    "sparkyScore": "Sparky score",
+    "sleepScoreFrom": "Sleep Score ({{source}})",
+    "sleepScoreSparky": "Sleep Score (Sparky)",
     "efficiency": "Efficiency",
     "bedtime": "Bedtime",
     "wakeTime": "Wake Time",
@@ -6380,7 +6772,8 @@
     "muscleMass2": "Muscle Mass ({{weightUnit}})",
     "boneMass2": "Bone Mass ({{weightUnit}})",
     "bmr2": "BMR ({{energyUnitString}})",
-    "value": "Value ({{value}})"
+    "value": "Value ({{value}})",
+    "rawSeriesValue": "Value"
   },
   "moodReports": {
     "title": "Mood Reports",
@@ -6481,6 +6874,7 @@
   },
   "equipment": {
     "title": "Equipment",
+    "subtitle": "Your running shoes, plates and bars, and gym machines.",
     "barbell": "Barbell",
     "dumbbell": "Dumbbell",
     "kettlebells": "Kettlebells",
@@ -6842,7 +7236,8 @@
     "barcodeConflictDescription": "This barcode is already attached to “{{existing}}”. Attach it to “{{current}}” anyway?",
     "notesLabel": "Notes",
     "notesHelp": "Details you want to remember every time you log this — how you order it, or a recipe. Supports markdown.",
-    "notesPlaceholder": "e.g. White rice, double chicken, mild salsa, no beans"
+    "notesPlaceholder": "e.g. White rice, double chicken, mild salsa, no beans",
+    "sharePublicLabel": "Share this food publicly"
   },
   "customMeasurements": {
     "title": "Custom Measurements - {{date}}",
@@ -6999,6 +7394,7 @@
     "continue": "Continue",
     "sexQuestion": "What is your sex?",
     "sexDescription": "Used to calculate your base metabolic rate.",
+    "sexCycleHint": "Finishing with Female also turns on cycle tracking. You can turn it off in Settings → Features.",
     "male": "Male",
     "female": "Female",
     "goalQuestion": "What is your primary goal?",
@@ -7107,12 +7503,16 @@
       "mineralAlgorithms": {
         "RDA_STANDARD": "RDA Standard (Age/Sex-Based)",
         "ATHLETIC_PERFORMANCE": "Athletic Performance",
-        "HEART_HEALTH": "Heart Health (Low Sodium)"
+        "HEART_HEALTH": "Heart Health (Low Sodium)",
+        "DACH_REFERENCE": "D-A-CH Reference Values (DGE/ÖGE)",
+        "EFSA_DRV": "EFSA Dietary Reference Values"
       },
       "vitaminAlgorithms": {
         "RDA_STANDARD": "RDA Standard",
         "IMMUNE_SUPPORT": "Immune Support",
-        "ANTIOXIDANT_FOCUS": "Antioxidant Focus"
+        "ANTIOXIDANT_FOCUS": "Antioxidant Focus",
+        "DACH_REFERENCE": "D-A-CH Reference Values (DGE/ÖGE)",
+        "EFSA_DRV": "EFSA Dietary Reference Values (vitamin A as RE)"
       },
       "sugarAlgorithms": {
         "WHO_GUIDELINES": "WHO Guidelines (10% max)",
@@ -8078,7 +8478,8 @@
       "saved": "Fasting preferences updated successfully.",
       "error": "Failed to save fasting preferences.",
       "errorLoading": "Failed to load preferences.",
-      "retry": "Retry"
+      "retry": "Retry",
+      "off": "Fasting is turned off on this website. Your settings are kept: turn it on to change them here."
     },
     "endFastDialog": {
       "fastCompleted": "Fast Completed! 🎉",
@@ -8094,6 +8495,48 @@
     "fastingZoneBar": {
       "metabolicState": "Metabolic State",
       "hours": "{{start}}-{{end}} hours"
+    },
+    "addPastFast": "Add past fast",
+    "addPastFastTitle": "Add a past fast",
+    "addPastFastDesc": "Log a fast that already happened. It shows up in your history like any other fast.",
+    "addedPastFast": "Past fast added.",
+    "failedToAdd": "Failed to add fast.",
+    "errorEndInFuture": "A past fast cannot end in the future.",
+    "outcomeSection": {
+      "title": "How did it go?",
+      "optional": "(optional)",
+      "outcome": "How it ended",
+      "reason": "Main reason for ending",
+      "secondary": "Also contributed",
+      "difficulty": "How hard was it?",
+      "notRated": "Not rated",
+      "easy": "Easy",
+      "veryHard": "Very hard",
+      "clearRating": "Clear rating",
+      "notes": "Note"
+    },
+    "outcomes": {
+      "completed": "Completed as planned",
+      "ended_early": "Ended early",
+      "extended": "Extended beyond target",
+      "interrupted": "Interrupted accidentally",
+      "manual": "Ended manually, no target"
+    },
+    "reasons": {
+      "target_reached": "Planned meal / target reached",
+      "hunger": "Hunger",
+      "cravings": "Cravings",
+      "social": "Social / family event",
+      "work": "Work / schedule",
+      "travel": "Travel",
+      "exercise": "Exercise / recovery",
+      "felt_unwell": "Felt unwell",
+      "medication": "Medication / medical reason",
+      "consumed_calories": "Accidentally consumed calories",
+      "forgot": "Forgot I was fasting",
+      "chose_to_end": "Chose to end early",
+      "sleep_schedule": "Sleep / shift schedule",
+      "other": "Other"
     }
   },
   "i18n": {
@@ -8276,7 +8719,10 @@
     "errorLoadingBmr": "Failed to load most recent BMR.",
     "errorLoadingBodyFat": "Failed to load most recent body fat.",
     "errorLoadingHeight": "Failed to load most recent height.",
-    "errorLoadingWeight": "Failed to load most recent weight."
+    "errorLoadingWeight": "Failed to load most recent weight.",
+    "rawSeries": "Data series",
+    "rawSeriesReadings_one": "Data series, {{count}} reading",
+    "rawSeriesReadings_other": "Data series, {{count}} readings"
   },
   "mfaChallenge": {
     "challengeTitle": "MFA Challenge",
@@ -9219,7 +9665,9 @@
     "settingsSubtitle": "Adapts upcoming sets and exercise suggestions based on your logged session feedback (difficulty, pain flags).",
     "settingsLoadFailed": "Could not load workout coaching settings",
     "settingsSaved": "Settings saved",
-    "settingsSaveFailed": "Could not save workout coaching settings"
+    "settingsSaveFailed": "Could not save workout coaching settings",
+    "variationTitle": "Variation suggestions",
+    "variationSubtitle": "Suggests swapping an exercise you have done in most recent workouts."
   },
   "adaptiveCoaching": {
     "reasons": {
@@ -9343,7 +9791,8 @@
       "update": "Update",
       "saveEpisode": "Save episode",
       "save": "Save",
-      "title": "Log a symptom"
+      "title": "Log a symptom",
+      "when": "When"
     },
     "sections": {
       "where": "Where",
@@ -9654,6 +10103,9 @@
       "eczemaFlare": "Eczema flare",
       "itching": "Itching",
       "fever": "Fever"
+    },
+    "bristol": {
+      "label": "Bristol T{{n}}"
     }
   },
   "trainingConsistency": {
@@ -9672,6 +10124,38 @@
     "setsTitle": "Sets per muscle",
     "noSets": "No sets logged this week or last.",
     "loadFailed": "Failed to load training consistency."
+  },
+  "strengthVolume": {
+    "title": "Weekly Muscle Volume",
+    "subtitle": "Hard sets per muscle against {{min}} to {{max}} a week. A set counts for 1 on its main muscles and 0.5 on helper muscles; warm-ups and sets logged as easy are left out.",
+    "muscle": "Muscle",
+    "thisWeek": "This week",
+    "lastWeek": "Last week",
+    "noSets": "No hard sets logged in the last few weeks.",
+    "status": {
+      "under": "Under",
+      "inRange": "In range",
+      "over": "Over",
+      "building": "Building"
+    },
+    "deload": {
+      "title": "Consider a lighter week",
+      "intro": "Next week ({{weekStart}}), try about {{setsMin}} to {{setsMax}}% of your usual sets at {{loadMin}} to {{loadMax}}% of your usual weights.",
+      "targets": "Hard sets per muscle",
+      "adviceOnly": "This is a suggestion only. Nothing in your plans or programs has been changed.",
+      "ok": "No deload needed right now.",
+      "notEnoughData": "Log a few weeks of strength training to get a deload suggestion.",
+      "recentlyDeloaded": "You trained lighter last week, so no deload is suggested."
+    },
+    "reason": {
+      "e1rm_dropping": "Estimated max is down {{value}}% from its peak: {{items}}.",
+      "e1rm_stalled": "No new estimated max for two or more weeks: {{items}}.",
+      "rpe_rising": "The same weights feel harder ({{items}}).",
+      "high_volume": "Two weeks in a row above {{max}} sets for {{items}}.",
+      "readiness_low": "Training readiness is {{value}}% below your recent baseline.",
+      "hrv_low": "Overnight HRV is {{value}}% below your recent baseline."
+    },
+    "loadFailed": "Failed to load weekly muscle volume."
   },
   "foodAssistant": {
     "state": "Food preferences and tasks",
@@ -9864,6 +10348,9 @@
       "failedToLoadWorkoutLaps": "Failed to load workout laps.",
       "failedToLoadWorkoutGPS": "Failed to load workout GPS points.",
       "failedToLoadHeartRate": "Failed to load heart rate zones."
+    },
+    "useVo2MaxReadings": {
+      "failedToLoad": "Failed to load VO2 max readings."
     },
     "useMedications": {
       "failedToLoadMedications": "Failed to load medications.",
@@ -10096,7 +10583,16 @@
       "doubleTripleGuideTitle": "Double and Triple Progression (Rep Range)",
       "doubleGuideBody": "Set a rep range per set, such as 8 to 12. Keep the load while reps climb. Once every working set reaches the top of the range, the load goes up by your increment and reps drop back to the bottom.",
       "tripleGuideBody": "Triple progression adds a set before adding load: up to two sets more than planned. Once those are all at the top, the load goes up and you go back to the planned sets.",
-      "deloadGuideBody": "• Any mode that adds weight suggests a deload of about 10% (in whole increments) after three sessions in a row miss the goal at the same load."
+      "deloadAfterMisses": "Misses before deload",
+      "deloadHint": "How many sessions in a row may miss the goal (holding the weight) before the next one drops by the deload percentage. 0 deloads after the first miss. Leave empty to just hold the weight.",
+      "deloadPercent": "Deload %",
+      "amrapBonus": "AMRAP bonus at reps",
+      "amrapBonusHint": "When the last working set is an AMRAP set and reaches this many reps, the next increase is the increment times this multiple.",
+      "amrapBonusMultiplier": "Increment multiple",
+      "deloadGuide": "Weight progression only. A missed session holds the weight; once more sessions in a row miss than you allow, the next one drops by the deload percentage (10% if left empty), rounded down to a loadable weight. A success or a weight change starts the count again.",
+      "deloadGuideExample": "Examples: 0 deloads after the first miss; 3 and 10% (StrongLifts 5×5).",
+      "amrapBonusGuide": "Weight progression only. When the last working set is an AMRAP set and reaches this many reps, the next increase is the increment times the multiple (2× if left empty).",
+      "amrapBonusGuideExample": "Example: 10 reps, 2× (GreySkull LP doubles the jump after 10+ reps on the last set)."
     },
     "workoutPlansManager": {
       "openMenu": "Open menu"
@@ -10190,7 +10686,8 @@
       "sodiumShort": "sodium",
       "saltShort": "salt",
       "sodiumOption": "Sodium (mg)",
-      "saltOption": "Salt (g)"
+      "saltOption": "Salt (g)",
+      "calculateFromMacros": "Calculate from macros"
     },
     "nutrientGrid": {
       "protein": "protein",
@@ -10345,7 +10842,10 @@
       "last30Days": "Last 30 days",
       "last90Days": "Last 90 days",
       "n6Months": "6 months",
-      "n1Year": "1 year"
+      "n1Year": "1 year",
+      "n2Years": "2 years",
+      "n3Years": "3 years",
+      "n5Years": "5 years"
     },
     "dialog": {
       "closeWindow": "Close Window",
@@ -10411,7 +10911,7 @@
   },
   "fitnessFatigue": {
     "title": "Readiness and Form",
-    "subtitle": "How ready you are today, from training form, sleep and resting heart rate.",
+    "subtitleRecovery": "How recovered you look today: overnight HRV and resting heart rate over the last 7 nights against your usual, and recent sleep. Training form is shown below but not scored.",
     "loadFailed": "Failed to load readiness and form.",
     "outOf": "readiness out of 100",
     "fitness": "Fitness",
@@ -10422,8 +10922,16 @@
       "high": "Ready for a hard session.",
       "moderate": "Fine for a normal session, but not your hardest.",
       "low": "Not recovered. An easy day or rest is the better call.",
-      "noData": "Not enough to go on yet. Log workouts and sleep to see your readiness."
+      "noVitals": "Recovery needs overnight HRV or resting heart rate from a watch or ring. Sync one to see your score.",
+      "learningUsual": "Learning your usual range. Keep wearing your watch or ring at night: a score appears after 14 nights, with at least 3 of the last 7."
     },
+    "warning": {
+      "respiration": "Your breathing rate last night was well above your usual. This caps today's score; it is not a diagnosis.",
+      "skinTemperature": "Your skin temperature has been well above your usual two nights running. This caps today's score; it is not a diagnosis."
+    },
+    "overreaching": "HRV is above and resting heart rate below your usual while training is heavy. That can also be a sign of overreaching, so a high score is not an all-clear.",
+    "learningShort": "Learning",
+    "disclaimer": "A guide from your own data, not a medical measurement. If how you feel disagrees, go by how you feel.",
     "status": {
       "fresh": "Fresh: recent training is light against what you have built.",
       "tired": "Tired: recent training is heavy against what you have built.",
@@ -10437,10 +10945,120 @@
       "hrv": "HRV"
     },
     "vital": {
-      "hrv": "{{current}} ms against your usual {{baseline}} ms",
-      "hrvNights": "{{current}} ms against your usual {{baseline}} ms (median of {{count}} nights)",
-      "restingHeartRate": "{{current}} bpm against your usual {{baseline}} bpm",
-      "restingHeartRateNights": "{{current}} bpm against your usual {{baseline}} bpm (median of {{count}} nights)"
+      "weekRange": "{{current}} {{unit}} over the last {{recent}} nights; your usual is {{low}} to {{high}} {{unit}} (from {{count}} nights)",
+      "weekLearning": "{{current}} {{unit}} over the last {{recent}} nights; your usual so far is {{baseline}} {{unit}} (from {{count}} nights)",
+      "lastNight": "last night {{value}} {{unit}}"
+    }
+  },
+  "dailyScores": {
+    "title": "Daily scores",
+    "loadFailed": "Failed to load daily scores.",
+    "recovery": "Recovery",
+    "strain": "Strain",
+    "sleep": "Sleep",
+    "dialogHint": "A closer look at today's contributors. Every score is relative to your own recent history.",
+    "illness": "A normal score does not rule out illness, and a low one does not diagnose it. If how you feel disagrees, go by how you feel.",
+    "learning": "Learning",
+    "learningRange": "Learning your usual range. A score appears after 14 nights of watch or ring data.",
+    "needsWatch": "Needs a watch or ring",
+    "noData": "No data",
+    "notRecorded": "not recorded",
+    "device": "Your device",
+    "sparkyScore": "Sparky score",
+    "strainNoData": "No workouts or heart rate recorded for this day.",
+    "strainCardio": "Cardio workouts",
+    "strainLifting": "Lifting",
+    "strainLearning": "Still learning your hardest days, so 100 is set from a typical default for now.",
+    "strainAnchor": "100 is about {{anchor}} load points, set from your own hardest days.",
+    "effortAssumed": "Some lifting sets had no RPE or RIR, so they were counted as hard (RPE 8).",
+    "sleepNoData": "No sleep recorded for this night.",
+    "sleepNeed": "Scored against a need of {{hours}} h.",
+    "sleepPart": {
+      "duration": "Time asleep",
+      "regularity": "Regular schedule",
+      "interruptions": "Interruptions",
+      "stages": "Deep and REM"
+    },
+    "eyebrow": "Behind your numbers",
+    "dialogTitle": "What moved your scores",
+    "outOf100": "Out of 100",
+    "viewBreakdown": "View breakdown",
+    "heroSub": "Your personal daily score · out of 100",
+    "hrv": "Heart rate variability",
+    "restingHeartRate": "Resting heart rate",
+    "sleepContribution": "Sleep contribution",
+    "strainOutside": "Outside workouts",
+    "strainContributors": "Today's activity load",
+    "recoveryContributors": "Recovery contributors",
+    "sleepContributors": "Your sleep contributors",
+    "strainBarsHint": "Bars show each part against that hardest day.",
+    "recoveryExplain": "Your recovery combines HRV, resting heart rate, and sleep. Each contribution is measured against your own recent history.",
+    "sleepReportedBy": "Daily score reported by {{source}}",
+    "sleepSparkyOwn": "Sparky's own score, since your source gave none",
+    "sparkyScoredIt": "How Sparky scored the night: {{score}}",
+    "weight": "{{percent}}% weight",
+    "chip": {
+      "learning": "Learning",
+      "noData": "No data",
+      "ready": "Ready",
+      "steady": "Steady",
+      "easy": "Take it easy",
+      "rest": "Rest",
+      "light": "Light",
+      "moderate": "Moderate",
+      "hard": "Hard",
+      "veryHard": "Very hard",
+      "sparky": "Sparky"
+    },
+    "recoveryWords": {
+      "high": "Ready to go",
+      "highTagline": "A strong foundation for your day.",
+      "moderate": "Steady",
+      "moderateTagline": "Fine for a normal day, not your hardest.",
+      "low": "Take it easy",
+      "lowTagline": "A lighter day looks like the better call.",
+      "learning": "Learning your usual",
+      "learningTagline": "A score appears after 14 nights of watch or ring data.",
+      "noDataTagline": "Overnight HRV or resting heart rate is needed."
+    },
+    "strainWords": {
+      "rest": "Rest day",
+      "restTagline": "Very little load so far today.",
+      "light": "Light effort",
+      "lightTagline": "An easy day so far. Lots in reserve.",
+      "moderate": "Moderate effort",
+      "moderateTagline": "A little effort. Plenty in reserve.",
+      "hard": "Hard effort",
+      "hardTagline": "A big day compared with your usual.",
+      "veryHard": "Very hard effort",
+      "veryHardTagline": "Among your biggest days.",
+      "noDataTagline": "No workouts or heart rate recorded yet."
+    },
+    "sleepWords": {
+      "good": "Well rested",
+      "goodTagline": "A good night, a brighter morning.",
+      "fair": "Fair night",
+      "fairTagline": "A decent night, though not your best.",
+      "short": "Short on sleep",
+      "shortTagline": "A rough night. Go easy if you can.",
+      "noDataTagline": "No sleep recorded for last night."
+    },
+    "loadPoints_one": "{{count}} load point",
+    "loadPoints_other": "{{count}} load points",
+    "openBreakdown": "View {{title}} breakdown",
+    "sleepDifferent": "Your device works out its own score its own way, so the two can differ. The parts below explain the Sparky score.",
+    "howWorkedOut": "How these scores are worked out, with every formula",
+    "explain": {
+      "hrv": "Your last 7 nights' HRV against your usual range from the 60 nights before. At or above your usual scores 100; it falls to 0 when well below it.",
+      "restingHeartRate": "Your last 7 nights' resting heart rate against your usual. At or below your usual scores 100; it falls to 0 when well above it.",
+      "sleepContribution": "How much you slept over the last 7 days compared with the sleep you need. Full at your need, lower the further short you fall.",
+      "cardio": "Minutes in each heart rate zone from your workouts, weighted by zone: zone 1 counts 1, zone 5 counts 5.",
+      "lifting": "The average effort of your working sets (RPE, or 10 minus reps in reserve) times minutes times 0.5. Sets with no effort logged count as RPE 8.",
+      "outside": "Heart rate in zone 2 and up outside your workouts. It adds at most 15% of your hardest day.",
+      "duration": "Time asleep against the sleep you need. Full at your need, zero at half of it. Sleeping longer never costs points.",
+      "regularity": "How steady the middle of your sleep is over the last week. Full within 30 minutes, zero at 90 minutes or more.",
+      "interruptions": "Time awake after falling asleep and how often you woke. If your source does not report those, sleep efficiency is used instead.",
+      "stages": "The share of deep and REM sleep. It counts for little, because wearables measure sleep stages only roughly."
     }
   },
   "runEstimates": {
@@ -10453,6 +11071,24 @@
     "powerUnit": "Running power ({{perKg}} W/kg)",
     "powerBasis_one": "Average of {{count}} run in the last 4 weeks",
     "powerBasis_other": "Average of {{count}} runs in the last 4 weeks"
+  },
+  "vo2MaxTrend": {
+    "title": "VO₂ max",
+    "subtitle": "Readings from your watch or health source. The rating and fitness age compare you with the general population and are not medical advice.",
+    "unit": "ml/kg/min",
+    "ratingFor": "For your age and sex",
+    "noRating": "Add your date of birth and sex (male or female) in your profile for a rating. Ratings cover ages 20 to 79.",
+    "fitnessAge": "Fitness age (estimate)",
+    "fitnessAgeYounger": "{{age}} or younger",
+    "fitnessAgeOlder": "{{age}} or older",
+    "change": "Change over the dates shown",
+    "rating": {
+      "poor": "Poor",
+      "fair": "Fair",
+      "good": "Good",
+      "excellent": "Excellent",
+      "superior": "Superior"
+    }
   },
   "shoes": {
     "title": "Shoes",
@@ -10493,6 +11129,33 @@
     "failedToSave": "Failed to save shoe.",
     "failedToDelete": "Failed to delete shoe.",
     "failedToAssign": "Failed to update the shoe for this run."
+  },
+  "machines": {
+    "title": "Machines",
+    "machine": "Machine",
+    "noMachine": "No machine",
+    "addMachine": "Add machine",
+    "editMachine": "Edit machine",
+    "formDescription": "Save a machine from your gym with its number and your settings, then pick it for an exercise in a workout preset.",
+    "name": "Name",
+    "namePlaceholder": "e.g. Chest press",
+    "label": "Number",
+    "labelPlaceholder": "e.g. R04",
+    "brand": "Brand",
+    "notes": "Settings & notes",
+    "notesPlaceholder": "e.g. Seat 4, back pad 2, low grip",
+    "empty": "No machines yet. Add the machines from your gym with their number and your settings, then pick one for an exercise in a workout preset.",
+    "deleteTitle": "Delete this machine?",
+    "deleteDescription": "Workout presets that use this machine stay as they are; their exercises are just no longer linked to a machine.",
+    "added": "Machine added.",
+    "updated": "Machine updated.",
+    "deleted": "Machine deleted.",
+    "failedToLoad": "Failed to load machines.",
+    "failedToSave": "Failed to save machine.",
+    "failedToDelete": "Failed to delete machine.",
+    "search": "Search machines...",
+    "presets": "Presets",
+    "openMenu": "Open menu"
   },
   "trainingPrograms": {
     "banner": {
@@ -10771,7 +11434,8 @@
       "strengthVolume": "Strength volume",
       "trainingLoad": "Training load",
       "weightTrend": "Weight trend",
-      "steps": "Steps"
+      "steps": "Steps",
+      "vo2Max": "VO2 max"
     },
     "metricNouns": {
       "meditated": "meditating"
@@ -11208,6 +11872,57 @@
     "vsSevenDayAvg": "{{diff}} bpm vs 7d avg",
     "minIntoWorkout": "{{min}} min into workout"
   },
+  "immunizations": {
+    "add": "Add immunization",
+    "administeredBy": "Given by",
+    "code": "Vaccine code (optional)",
+    "date": "Date given",
+    "dateFuture": "The date given cannot be in the future.",
+    "dateRequired": "Enter the date it was given.",
+    "deleteFailed": "Could not delete the immunization",
+    "deleteMessage": "Delete this immunization record? This cannot be undone.",
+    "deleteTitle": "Delete immunization",
+    "dose": "Dose number",
+    "doseInvalid": "Dose number must be from 1 to 20.",
+    "doseShort": "Dose {{n}}",
+    "dueBeforeGiven": "The next-due date cannot be before the date given.",
+    "dueInvalid": "Enter a valid next-due date.",
+    "edit": "Edit immunization",
+    "empty": "No immunizations yet. Add the vaccines you have had to keep them in one place.",
+    "import": {
+      "alreadyRecorded": "Already recorded",
+      "chooseFile": "Choose a PDF or photo",
+      "cta": "Import from a record",
+      "clinicalCta": "From C-CDA (XML / zip)",
+      "intro": "Choose a vaccine record PDF, or a photo or screenshot of one. Your AI provider reads it and you review the vaccines before anything is saved. The file itself is not stored.",
+      "photoTooLarge": "That photo is too large to read (limit 6 MB). Try a smaller photo or a screenshot.",
+      "readFailed": "Could not open that file.",
+      "reading": "Reading your record...",
+      "reviewHint": "Check the vaccines against your record. Ones you already have on that day start unchecked.",
+      "save_one": "Save {{count}} immunization",
+      "save_other": "Save {{count}} immunizations",
+      "saveFailed": "Could not save the records. Nothing was saved.",
+      "saved_one": "Saved {{count}} immunization",
+      "saved_other": "Saved {{count}} immunizations",
+      "scanFailed": "Could not read that record.",
+      "tooLarge": "That file is too large to read (limit 14 MB)."
+    },
+    "loadFailed": "Could not load your immunizations.",
+    "lot": "Lot number",
+    "lotShort": "Lot {{lot}}",
+    "nameRequired": "Enter the vaccine name.",
+    "nextDue": "Next due (optional)",
+    "nextDueOn": "Next due {{date}}",
+    "notes": "Notes",
+    "notesPlaceholder": "Add a note (optional)",
+    "saveFailed": "Could not save the immunization",
+    "site": "Site",
+    "status": {
+      "dueSoon": "Due soon",
+      "overdue": "Overdue"
+    },
+    "vaccine": "Vaccine"
+  },
   "labs": {
     "add": "Add lab result",
     "changeMarker": "Change",
@@ -11339,6 +12054,9 @@
       },
       "chooseAnother": "Choose a different report",
       "cta": "Import from a report",
+      "dataCta": "Import data",
+      "fromReport": "From a report (PDF / image)",
+      "clinicalRecord": "From C-CDA (XML / zip)",
       "includeRow": "Include {{name}}",
       "newMarker": "New marker",
       "reading": "Reading your report...",
@@ -11376,7 +12094,9 @@
     "notes": "Notes",
     "valueInvalid": "Enter a marker and a numeric result.",
     "historyCutOff": "History shows at most the newest {{count}} results.",
-    "dateInvalid": "Enter the date of the test."
+    "dateInvalid": "Enter the date of the test.",
+    "refRange": "Ref Range",
+    "testName": "Test Name"
   },
   "strengthBalance": {
     "title": "Strength balance",
@@ -12346,6 +13066,61 @@
         "limit_reached": "Today's message limit is already reached.",
         "nothing_to_say": "Nothing to say right now: no rule matches today's data, or the coaches already said it today."
       }
+    }
+  },
+  "bloodPressure": {
+    "addTitle": "Log a reading",
+    "editTitle": "Edit reading",
+    "addDescription": "Logged on the selected day. mmHg.",
+    "actingOnBehalf": "Readings can only be logged on your own account.",
+    "systolic": "Systolic",
+    "diastolic": "Diastolic",
+    "pulse": "Pulse (bpm)",
+    "pulseValue": "{{value}} bpm",
+    "time": "Time",
+    "arm": "Arm",
+    "position": "Position",
+    "note": "Note",
+    "notSet": "Not set",
+    "save": "Save reading",
+    "futureTime": "The time cannot be in the future.",
+    "syncedEditNote": "This reading came from a device or health app. Its values and time stay as measured; you can add the arm, position, pulse and a note.",
+    "trendTitle": "Trend",
+    "disclaimer": "For your information only, not a diagnosis. Talk to a clinician about your readings.",
+    "lastDays": "Last {{count}} days",
+    "loadFailed": "Could not load your blood pressure readings.",
+    "empty": "No readings in this period yet.",
+    "average": "Average",
+    "morning": "Morning average",
+    "evening": "Evening average",
+    "homeAverage": "Home average",
+    "readingCount": "{{count}} readings",
+    "homeAtOrAbove": "Home average over {{count}} days (first day left out) is at or above 135/85.",
+    "homeBelow": "Home average over {{count}} days (first day left out) is below 135/85.",
+    "homeNeedsDays": "The home average needs readings on at least 5 different days.",
+    "history": "History",
+    "deleteTitle": "Delete this reading?",
+    "deleteDescription": "A reading that came from a device can come back on the next sync.",
+    "categories": {
+      "normal": "Normal",
+      "elevated": "Elevated",
+      "stage1": "Stage 1",
+      "stage2": "Stage 2",
+      "severe": "Severe"
+    },
+    "arms": {
+      "left": "Left arm",
+      "right": "Right arm"
+    },
+    "positions": {
+      "sitting": "Sitting",
+      "standing": "Standing",
+      "lying": "Lying down",
+      "reclining": "Reclining"
+    },
+    "errors": {
+      "save": "Could not save the reading.",
+      "delete": "Could not delete the reading."
     }
   }
 }

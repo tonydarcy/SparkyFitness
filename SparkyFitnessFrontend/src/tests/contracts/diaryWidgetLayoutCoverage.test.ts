@@ -27,10 +27,17 @@ describe('Diary widget registry ↔ grid layout coverage', () => {
     'utf8'
   );
 
-  // Literal `key: 'energy',` entries in the widget registry. Meal widgets use
-  // mealWidgetKey(id) and are covered by the parameterised path instead.
+  // Literal `key: 'energy',` entries in the widget registry (scoped to the
+  // widgets useMemo so unrelated arrays like macroGoals are ignored). Meal
+  // widgets use mealWidgetKey(id) and are covered by the parameterised path.
+  const registryStart = diarySource.indexOf('const widgets: DiaryWidget[]');
+  const registryEnd = diarySource.indexOf('return list;', registryStart);
+  const registrySource =
+    registryStart >= 0 && registryEnd > registryStart
+      ? diarySource.slice(registryStart, registryEnd)
+      : '';
   const registryKeys = [
-    ...diarySource.matchAll(/^\s*key: '([a-zA-Z]+)',$/gm),
+    ...registrySource.matchAll(/^\s*key: '([a-zA-Z]+)',$/gm),
   ].map((match) => match[1] as string);
 
   it('finds the registry (guards against the regex silently matching nothing)', () => {

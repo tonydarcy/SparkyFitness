@@ -30,6 +30,8 @@ import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { energyUnitLabel, roundedEnergy } from '../utils/energyUnit';
 
 interface FoodSummaryProps {
+  onAddToMeal?: (id: string) => void;
+  renderMealActions?: (group: MealGroup) => React.ReactNode;
   foodEntries: FoodEntry[];
   mealTypes: MealType[];
   goals?: DailyGoals;
@@ -66,6 +68,8 @@ interface FoodSelectionProps {
 }
 
 interface MealSectionProps extends FoodSelectionProps {
+  onAdd?: () => void;
+  actions?: React.ReactNode;
   group: MealGroup;
   /** Picks every food in the section, or drops them all if all are picked. */
   onToggleSelectAll?: (entries: FoodEntry[]) => void;
@@ -101,6 +105,8 @@ const EmptyState: React.FC<{ onAddFood?: () => void }> = ({ onAddFood }) => {
 
 const MealSection: React.FC<MealSectionProps> = ({
   group,
+  actions,
+  onAdd,
   goals,
   calorieGoal,
   onAdjustServing,
@@ -193,7 +199,7 @@ const MealSection: React.FC<MealSectionProps> = ({
   );
 
   return (
-    <View className="bg-surface rounded-xl p-4 shadow-sm relative">
+    <View className="bg-surface rounded-xl px-4 py-2 shadow-sm relative">
       {/* Timeline vertical rail: runs through the header and entries, bridging across the gap to the next meal card */}
       <View
         className="absolute bg-border"
@@ -204,38 +210,55 @@ const MealSection: React.FC<MealSectionProps> = ({
           bottom: isLast ? 28 : -8,
         }}
       />
-      {selectionMode && onToggleSelectAll ? (
-        <Pressable
-          onPress={() => onToggleSelectAll(group.entries)}
-          className="flex-row gap-2 mb-3 items-center"
-          accessibilityRole="checkbox"
-          accessibilityState={{ checked: allSelected }}
-          accessibilityLabel={t('foodSummary.selectMeal', {
-            defaultValue: 'Select all of {{label}}',
-            label,
-          })}
-        >
-          {headerContent}
-        </Pressable>
-      ) : onPressMealType ? (
-        <Pressable
-          onPress={() =>
-            onPressMealType(group.mealTypeId, group.name, group.entries)
-          }
-          className="flex-row gap-2 mb-3 items-center"
-          accessibilityRole="button"
-          accessibilityLabel={t('foodSummary.nutritionBreakdown', {
-            defaultValue: '{{label}} nutrition breakdown',
-            label,
-          })}
-        >
-          {headerContent}
-        </Pressable>
-      ) : (
-        <View className="flex-row gap-2 mb-3 items-center">
-          {headerContent}
-        </View>
-      )}
+      <View className="flex-row items-center gap-2">
+        {selectionMode && onToggleSelectAll ? (
+          <Pressable
+            onPress={() => onToggleSelectAll(group.entries)}
+            className="flex-1 flex-row gap-2 items-center"
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: allSelected }}
+            accessibilityLabel={t('foodSummary.selectMeal', {
+              defaultValue: 'Select all of {{label}}',
+              label,
+            })}
+          >
+            {headerContent}
+          </Pressable>
+        ) : onPressMealType ? (
+          <Pressable
+            onPress={() =>
+              onPressMealType(group.mealTypeId, group.name, group.entries)
+            }
+            className="flex-1 flex-row gap-2 items-center"
+            accessibilityRole="button"
+            accessibilityLabel={t('foodSummary.nutritionBreakdown', {
+              defaultValue: '{{label}} nutrition breakdown',
+              label,
+            })}
+          >
+            {headerContent}
+          </Pressable>
+        ) : (
+          <View className="flex-1 flex-row gap-2 items-center">
+            {headerContent}
+          </View>
+        )}
+        {!selectionMode && onAdd && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              label + ', ' + t('diary.addFood', { defaultValue: 'Add Food' })
+            }
+            hitSlop={8}
+            onPress={onAdd}
+            className="w-11 h-11 items-center justify-center"
+          >
+            <View className="h-7 w-7 rounded-full bg-accent-primary/10 items-center justify-center">
+              <Icon name="add" size={19} color={accentPrimary} />
+            </View>
+          </Pressable>
+        )}
+      </View>
       <View>
         {group.entries.map((entry, index) => {
           const nutrition = calculateEntryNutrition(entry);
@@ -257,6 +280,7 @@ const MealSection: React.FC<MealSectionProps> = ({
             </View>
           );
         })}
+        {actions}
       </View>
     </View>
   );
@@ -334,6 +358,8 @@ const FoodTimeline: React.FC<FoodTimelineProps> = ({
 };
 
 const FoodSummary: React.FC<FoodSummaryProps> = ({
+  renderMealActions,
+  onAddToMeal,
   foodEntries,
   mealTypes,
   goals,
@@ -350,10 +376,6 @@ const FoodSummary: React.FC<FoodSummaryProps> = ({
   const selectionMode = selection?.selectionMode ?? false;
   const selectedIds = selection?.selectedIds;
   const toggleSelect = selection?.toggleSelect;
-
-  if (foodEntries.length === 0) {
-    return <EmptyState onAddFood={onAddFood} />;
-  }
 
   const viewToggle = (
     <View className="flex-row items-center gap-2">
@@ -373,7 +395,7 @@ const FoodSummary: React.FC<FoodSummaryProps> = ({
           onSelect={setViewMode}
         />
       </View>
-      {selection && !selectionMode && (
+      {foodEntries.length > 0 && selection && !selectionMode && (
         <Button
           variant="ghost"
           onPress={selection.startSelection}
@@ -389,6 +411,14 @@ const FoodSummary: React.FC<FoodSummaryProps> = ({
   );
 
   if (viewMode === 'timeline') {
+    if (foodEntries.length === 0) {
+      return (
+        <View className="gap-2 mb-2">
+          {viewToggle}
+          <EmptyState onAddFood={onAddFood} />
+        </View>
+      );
+    }
     return (
       <View className="gap-2 mb-2">
         {viewToggle}
@@ -405,10 +435,11 @@ const FoodSummary: React.FC<FoodSummaryProps> = ({
     );
   }
 
-  // groupFoodEntriesByMealType only creates groups that have entries, so the
-  // previous visibleGroups re-filter was redundant.
-  const groups = groupFoodEntriesByMealType(foodEntries, mealTypes);
-
+  const groups = groupFoodEntriesByMealType(
+    foodEntries,
+    mealTypes,
+    Boolean(renderMealActions)
+  );
   if (groups.length === 0) {
     return <EmptyState onAddFood={onAddFood} />;
   }
@@ -424,10 +455,20 @@ const FoodSummary: React.FC<FoodSummaryProps> = ({
               : `historical:${group.name.toLowerCase()}`
           }
           group={group}
+          onAdd={
+            onAddToMeal &&
+            mealTypes.some((meal) => meal.id === group.mealTypeId) &&
+            group.mealTypeId
+              ? onAddToMeal.bind(null, group.mealTypeId)
+              : undefined
+          }
+          actions={renderMealActions?.(group)}
           goals={goals}
           calorieGoal={calorieGoal}
           onAdjustServing={onAdjustServing}
-          onPressMealType={selectionMode ? undefined : onPressMealType}
+          onPressMealType={
+            selectionMode || !group.entries.length ? undefined : onPressMealType
+          }
           selectionMode={selectionMode}
           selectedIds={selectedIds}
           onToggleSelect={toggleSelect}

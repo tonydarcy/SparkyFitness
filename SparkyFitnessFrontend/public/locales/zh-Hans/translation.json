@@ -422,7 +422,8 @@
       "todayTab": "今日",
       "adherenceDescriptionAfter": "标签页记录每日摄入.",
       "drPrescriber": "{{prescriber}} 医生",
-      "schedulesAndDailyChecklistsFor": "非 GLP-1 药物的服药时间和每日清单已全面启用。请在下方管理时间规则，并从<strong>今日</strong>标签记录每日摄入。"
+      "schedulesAndDailyChecklistsFor": "非 GLP-1 药物的服药时间和每日清单已全面启用。请在下方管理时间规则，并从<strong>今日</strong>标签记录每日摄入。",
+      "calculatedTotalDose": "每次总剂量：{{amount}} {{unit}}"
     },
     "schedule": {
       "heading": "服药计划与提醒配置",
@@ -462,7 +463,9 @@
       "startDateRequired": "开始日期（必填）",
       "time": "一天中的时间",
       "weekdays": "选择日期",
-      "supplementDoseScalingEnergy": "每次记录计 {{dose}} 份：{{dose}} x {{perDose}} {{unit}} = {{total}} {{unit}}。"
+      "supplementDoseScalingEnergy": "每次记录计 {{dose}} 份：{{dose}} x {{perDose}} {{unit}} = {{total}} {{unit}}。",
+      "editRule": "编辑规则",
+      "saveRule": "保存规则"
     },
     "reports": {
       "logTableTitle": "用药记录表",
@@ -695,12 +698,29 @@
     "scheduleManager": {
       "eGForPainFor": "例如：止痛用、头痛用",
       "noScheduleRulesConfiguredYet": "尚未配置任何服药时间规则。",
-      "deleteScheduleRule": "删除服药时间规则"
+      "deleteScheduleRule": "删除服药时间规则",
+      "editScheduleRule": "编辑时间表规则"
     },
     "todayMedications": {
       "prn": "PRN"
     },
-    "glp1Name": "GLP-1"
+    "glp1Name": "GLP-1",
+    "form": {
+      "scheduleAndFrequency": "时间表与时段",
+      "scheduleHint": "设置该药物在一天内的服用频率和时间。",
+      "doseOverride": "剂量",
+      "defaultDosePlaceholder": "{{dose}}（默认）",
+      "addTimeSlot": "添加另一个时间",
+      "timeSlotLabel": "时段 {{index}}"
+    },
+    "frequency": {
+      "onceDaily": "每日一次",
+      "bid": "每日两次（BID）",
+      "tid": "每日三次（TID）",
+      "qid": "每日四次（QID）",
+      "prn": "按需服用",
+      "custom": "自定义"
+    }
   },
   "nutrition": {
     "calories": "热量",
@@ -1296,6 +1316,11 @@
       "unlinked": "已取消关联，各自重新计算自己的热量。",
       "unlinkError": "取消关联失败。",
       "loadError": "已同步运动加载失败。"
+    },
+    "vo2Estimate": {
+      "include": "用于 VO2 max 估算",
+      "hint": "比赛、越野跑或心率读数不准的跑步请关闭。其他情况仍会计为跑步。",
+      "saveError": "无法更新 VO2 max 估算。"
     }
   },
   "workoutPresetsManager": {
@@ -2340,7 +2365,38 @@
         "title": "训练活动（FIT）"
       },
       "importButton": "导入",
-      "title": "数据导入"
+      "title": "数据导入",
+      "clinical": {
+        "launcherTitle": "C-CDA 病历记录",
+        "launcherDescription": "从 MyChart C-CDA XML 或 Lucy .zip 包导入生命体征和检验组合。",
+        "title": "导入 C-CDA 临床记录",
+        "description": "上传 C-CDA XML 导出文件（例如 Epic MyChart 的 DOC*.XML）或 Lucy .zip 压缩包，即可导入生命体征和历史检验组合。",
+        "selectFilePrompt": "拖放或选择未压缩的 C-CDA .xml 文件，或 MyChart Lucy .zip 压缩包",
+        "dropPrompt": "将你的 C-CDA 文件拖放到此处",
+        "chooseFile": "选择文件",
+        "documentsDetected": "检测到 {{count}} 份文件",
+        "countsSummary": "{{vitals}} 项生命体征 · {{labs}} 项检验结果",
+        "recordsDetected": "检测到 {{count}} 条记录",
+        "toggleVitals": "切换生命体征导入",
+        "toggleLabs": "切换检验导入",
+        "vitalsTab": "生命体征",
+        "labsTab": "检验结果",
+        "samplePreviewTitle": "数据样本预览",
+        "samplePreviewHint": "显示前 {{count}} 条记录",
+        "importCountButton": "导入 {{count}} 条记录",
+        "noVitals": "文件中找不到生命体征",
+        "noLabs": "文件中找不到检验结果",
+        "noRowsSelected": "未选择任何生命体征或检验项目导入",
+        "importSuccess": "已导入 {{vitals}} 项生命体征和 {{labs}} 项检验结果",
+        "importSuccessWithReasons": "已导入 {{vitals}} 项生命体征和 {{labs}} 项检验结果（跳过 {{reasons}} 项）",
+        "launcherDescriptionVitalsOnly": "从 MyChart C-CDA XML 或 Lucy .zip 包导入生命体征。",
+        "duplicatesSkipped": "{{count}} 条重复",
+        "nonNumericSkipped": "{{count}} 条非数字",
+        "rangeInvalidSkipped": "{{count}} 条范围无效",
+        "partialImportWithErrors": "{{success}}。错误：{{errors}}",
+        "importFailed": "无法导入临床记录",
+        "readFailed": "无法读取临床健康文件"
+      }
     },
     "developerResources": {
       "description": "访问 API 文档和资源",
@@ -3158,6 +3214,15 @@
       },
       "aiCoaches": {
         "description": "AI 教练会关注你的食物、训练和睡眠，有值得说的事就发一条短消息。请在“设置 → 健康 → 教练”中设置。"
+      },
+      "oralCare": {
+        "description": "记录刷牙、使用牙线等，附每日目标与连续记录。"
+      },
+      "mindfulness": {
+        "description": "记录呼吸和冥想练习，附呼吸节拍引导和冥想计时器。"
+      },
+      "bloodPressure": {
+        "description": "记录血压读数，在检视中查看趋势。"
       }
     },
     "foodProviders": {
@@ -3676,7 +3741,13 @@
     "nextDay": "后一天",
     "average": "平均",
     "range": "范围",
-    "retry": "重试"
+    "retry": "重试",
+    "changeFile": "更换文件",
+    "importing": "导入中…",
+    "notice": "提示",
+    "type": "类型",
+    "unit": "单位",
+    "value": "数值"
   },
   "diary": {
     "nutritionSummary": "营养摄入汇总",
@@ -4308,7 +4379,8 @@
       "sleep": "睡眠",
       "mindfulness": "正念",
       "symptoms": "症状",
-      "oralCare": "口腔护理"
+      "oralCare": "口腔护理",
+      "bloodPressure": "血压"
     },
     "noRecentActivity": "未找到近期活动.",
     "failedToLoadPreviousCustom": "无法加载之前的自定义数值。",
@@ -6334,7 +6406,8 @@
       "off": "关闭",
       "calorieBuyback2": "热量回补：<span>{{addBurnedCalories}}</span>",
       "perDay": "{{unit}}／天"
-    }
+    },
+    "sexCycleHint": "选择「女性」完成设置会同时开启周期追踪。你可以在设置 → 功能中关闭。"
   },
   "cycle": {
     "hub": "经期与孕期总面板",
@@ -9378,7 +9451,9 @@
       "couldNotAddSchedule": "无法添加时间表。",
       "scheduleAdded": "时间表已添加。",
       "couldNotDeleteSchedule": "无法删除时间表。",
-      "scheduleDeleted": "时间表已删除。"
+      "scheduleDeleted": "时间表已删除。",
+      "couldNotUpdateSchedule": "无法更新时间表。",
+      "scheduleUpdated": "时间表已更新。"
     },
     "usePregnancy": {
       "failedToLoadAppointments": "无法加载预约。",
@@ -9434,6 +9509,9 @@
       "updatedOfFoodS": "已更新 {{updated}}／{{total}} 种食物。",
       "syncFailed": "同步失败",
       "couldNotSyncAllergensPlease": "无法同步过敏原。请重试。"
+    },
+    "useVo2MaxReadings": {
+      "failedToLoad": "无法加载 VO2 max 读数。"
     }
   },
   "allergenBadges": {
@@ -9559,7 +9637,17 @@
       "supersetA": "超级组 A",
       "supersetB": "超级组 B",
       "supersetC": "超级组 C",
-      "supersetD": "超级组 D"
+      "supersetD": "超级组 D",
+      "deloadAfterMisses": "减载前的未达标次数",
+      "deloadHint": "连续几次训练可以未达标（保持同一重量），下一次才按减载百分比降重。填 0 表示第一次未达标就减载。留空则只保持重量。",
+      "deloadPercent": "减载 %",
+      "amrapBonus": "AMRAP 额外次数门槛",
+      "amrapBonusHint": "当最后一组正式组为 AMRAP 且达到此次数，下一次加幅为递增量乘以这个倍数。",
+      "amrapBonusMultiplier": "加幅倍数",
+      "deloadGuide": "仅适用于重量递增。一次未达标会保持重量；当连续未达标次数超过你允许的上限，下一次会按减载百分比降重（留空为 10%），并向下取整到可装载的重量。成功或改变重量会重新计数。",
+      "deloadGuideExample": "示例：填 0 即第一次未达标就减载；3 配 10%（StrongLifts 5×5）。",
+      "amrapBonusGuide": "仅适用于重量递增。当最后一组正式组为 AMRAP 且达到此次数，下一次加幅为递增量乘以这个倍数（留空为 2×）。",
+      "amrapBonusGuideExample": "示例：10 次、2×（GreySkull LP 在最后一组达 10 次以上会加倍加幅）。"
     },
     "workoutPlansManager": {
       "openMenu": "打开菜单"
@@ -9808,7 +9896,10 @@
       "last30Days": "最近 30 天",
       "last90Days": "最近 90 天",
       "n6Months": "6 个月",
-      "n1Year": "1 年"
+      "n1Year": "1 年",
+      "n2Years": "2 年",
+      "n3Years": "3 年",
+      "n5Years": "5 年"
     },
     "dialog": {
       "closeWindow": "关闭窗口",
@@ -10267,7 +10358,8 @@
       "strengthVolume": "力量训练量",
       "trainingLoad": "训练负荷",
       "weightTrend": "体重趋势",
-      "steps": "步数"
+      "steps": "步数",
+      "vo2Max": "VO2 max"
     },
     "metricNouns": {
       "meditated": "冥想中"
@@ -10821,7 +10913,10 @@
       "nothingFound": "该报告中找不到结果。",
       "readFailed": "无法打开该文件。",
       "photoTooLarge": "该照片过大无法读取（上限 6 MB）。请试较小的照片或截图。",
-      "unconfirmedNoKey": "保存未完成，且该浏览器无法标记报告以确保再次保存只存一次。报告可能仍在保存中。请关闭该窗口，等几分钟检查你的检验结果，再进行导入，以免重复保存。"
+      "unconfirmedNoKey": "保存未完成，且该浏览器无法标记报告以确保再次保存只存一次。报告可能仍在保存中。请关闭该窗口，等几分钟检查你的检验结果，再进行导入，以免重复保存。",
+      "dataCta": "导入数据",
+      "fromReport": "从报告（PDF／图片）",
+      "clinicalRecord": "从 C-CDA（XML／zip）"
     },
     "moreActions": "更多操作",
     "deleteMarker": "删除指标与所有结果",
@@ -10832,7 +10927,9 @@
     "notes": "备注",
     "valueInvalid": "请输入指标与数字结果。",
     "historyCutOff": "历史最多显示最新 {{count}} 个结果。",
-    "dateInvalid": "请输入检验日期。"
+    "dateInvalid": "请输入检验日期。",
+    "refRange": "参考范围",
+    "testName": "检验名称"
   },
   "recipeImport": {
     "inactive": "未启用",
@@ -11911,6 +12008,79 @@
         "limit_reached": "今天的消息上限已达到。",
         "nothing_to_say": "当前没有要说的：没有规则匹配今天数据，或教练今天已经说过。"
       }
+    }
+  },
+  "bloodPressure": {
+    "average": "平均",
+    "morning": "早晨平均",
+    "evening": "晚间平均",
+    "homeAverage": "居家平均",
+    "loadFailed": "无法加载你的血压读数。",
+    "homeNeedsDays": "居家平均至少需要 5 个不同天的读数。",
+    "disclaimer": "仅供参考，并非诊断。读数有疑问请咨询医生。",
+    "deleteTitle": "删除此读数？",
+    "systolic": "收缩压",
+    "diastolic": "舒张压",
+    "pulse": "脉搏（bpm）",
+    "arm": "手臂",
+    "position": "姿势",
+    "time": "时间",
+    "syncedEditNote": "该读数来自设备或健康 App。数值和时间保持测量当时的原样；你可以补充手臂、姿势、脉搏和备注。",
+    "note": "备注",
+    "categories": {
+      "normal": "正常",
+      "elevated": "偏高",
+      "stage1": "1 级高血压",
+      "stage2": "2 级高血压",
+      "severe": "重度"
+    },
+    "arms": {
+      "left": "左臂",
+      "right": "右臂"
+    },
+    "positions": {
+      "sitting": "坐姿",
+      "standing": "站姿",
+      "lying": "平躺",
+      "reclining": "半躺"
+    },
+    "pulseValue": "{{value}} bpm",
+    "addTitle": "记录读数",
+    "editTitle": "编辑读数",
+    "addDescription": "会记录在所选日期。mmHg。",
+    "actingOnBehalf": "读数只能在你自己的账户记录。",
+    "notSet": "未设置",
+    "save": "保存读数",
+    "futureTime": "时间不能为未来。",
+    "trendTitle": "趋势",
+    "lastDays": "{{count}} 天",
+    "empty": "这段期间尚无读数。添加一条即可开始追踪血压。",
+    "readingCount": "{{count}} 个读数",
+    "homeAtOrAbove": "居家平均（{{count}} 天，不含第一天）已达 135/85 或以上。",
+    "homeBelow": "居家平均（{{count}} 天，不含第一天）低于 135/85。",
+    "history": "历史记录",
+    "deleteDescription": "来自设备的读数，下次同步可能会再次出现。",
+    "errors": {
+      "save": "无法保存读数。",
+      "delete": "无法删除读数。"
+    }
+  },
+  "vo2MaxTrend": {
+    "title": "VO₂ max",
+    "subtitle": "读数来自你的手表或健康数据源。评级和体能年龄会与一般人群比较，不是医疗建议。",
+    "unit": "ml/kg/min",
+    "ratingFor": "按你的年龄和性别",
+    "noRating": "在个人资料填写出生日期和性别（男／女）即可获得评级。评级涵盖 20 至 79 岁。",
+    "fitnessAge": "体能年龄（估算）",
+    "fitnessAgeYounger": "{{age}} 岁或更年轻",
+    "fitnessAgeOlder": "{{age}} 岁或以上",
+    "change": "所显示日期之间的变化",
+    "rating": {
+      "poor": "差",
+      "fair": "尚可",
+      "good": "良好",
+      "excellent": "优秀",
+      "superior": "优异"
     }
   }
 }

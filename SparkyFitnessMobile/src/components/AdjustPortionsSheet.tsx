@@ -18,6 +18,7 @@ import Button from './ui/Button';
 import {
   sheetContainer,
   useSheetBackdrop,
+  useSheetEdgeInsets,
   useSheetHardwareBack,
 } from './ui/sheetChrome';
 import { parseDecimalInput } from '../utils/numericInput';
@@ -42,6 +43,7 @@ const AdjustPortionsSheet = forwardRef<
 >(({ isPending = false, onApply }, ref) => {
   const { t } = useTranslation();
   const bottomSheetRef = useRef<BottomSheetModal>(null);
+  const { sheetStyle } = useSheetEdgeInsets();
   const [surfaceBg, textMuted, accentPrimary] = useCSSVariable([
     '--color-surface',
     '--color-text-muted',
@@ -83,6 +85,7 @@ const AdjustPortionsSheet = forwardRef<
   return (
     <BottomSheetModal
       ref={bottomSheetRef}
+      style={sheetStyle}
       enableDynamicSizing
       keyboardBehavior="interactive"
       keyboardBlurBehavior="restore"

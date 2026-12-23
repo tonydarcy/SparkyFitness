@@ -81,7 +81,7 @@ const ExerciseSearchScreen: React.FC<ExerciseSearchScreenProps> = ({
   navigation,
   route,
 }) => {
-  const { returnKey, replaceFor, multiSelect } = route.params;
+  const { returnKey, replaceFor, multiSelect, focusStyle } = route.params;
   // Multi-select: taps collect exercises and one button returns them all.
   const insets = useSafeAreaInsets();
   const [picked, setPicked] = useState<Exercise[]>([]);
@@ -989,6 +989,7 @@ const ExerciseSearchScreen: React.FC<ExerciseSearchScreenProps> = ({
         onSelect={handleSelectAlternative}
         onPreview={handlePreviewAlternative}
         onSearchAll={() => setActiveTab('search')}
+        cards={focusStyle}
       />
     );
   };

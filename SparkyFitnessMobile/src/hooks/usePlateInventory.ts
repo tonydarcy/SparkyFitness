@@ -111,3 +111,19 @@ export function useGyms() {
     supported: query.isSuccess,
   };
 }
+
+/**
+ * Fetches the active gym's raw plate/dumbbell/machine inventory for live
+ * workout weight snapping when enabled.
+ */
+export function useActiveGymInventory(enabled: boolean) {
+  const query = useQuery({
+    queryKey: plateInventoryQueryKey,
+    queryFn: fetchPlateInventory,
+    enabled,
+  });
+  return {
+    inventory: query.data?.inventory ?? null,
+    isSuccess: query.isSuccess,
+  };
+}

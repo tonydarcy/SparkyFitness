@@ -157,7 +157,7 @@ describe('workoutPresetRepository superset_group', () => {
     });
     const inserts = exerciseInsertCalls(client);
     expect(inserts[0][0]).toContain('backup_exercise_id');
-    expect(inserts.map(([, params]) => params?.[12])).toEqual([
+    expect(inserts.map(([, params]) => params?.[17])).toEqual([
       BACKUP_ID,
       null,
       null,

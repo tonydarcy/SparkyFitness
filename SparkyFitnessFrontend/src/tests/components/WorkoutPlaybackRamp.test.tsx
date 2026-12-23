@@ -10,6 +10,16 @@ let mockLocationState: {
   ownerId?: string;
 } | null = null;
 
+jest.mock('@/hooks/Exercises/useWorkoutCoaching', () => ({
+  useWorkoutCoachingSettings: () => ({ data: undefined }),
+  fetchWorkoutCoachingSettings: () =>
+    Promise.resolve({ adaptive_suggestions: true }),
+  fetchWorkoutCoachingSignals: () =>
+    Promise.resolve({ adaptive_suggestions: true, signals: [] }),
+}));
+jest.mock('@/hooks/PlateInventory/usePlateInventory', () => ({
+  fetchActiveGymForProgression: jest.fn().mockResolvedValue(null),
+}));
 jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
 );
