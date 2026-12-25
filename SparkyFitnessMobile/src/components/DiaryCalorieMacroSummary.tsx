@@ -1,6 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View, Text, TouchableOpacity, LayoutAnimation } from 'react-native';
+import {
+  Alert,
+  View,
+  Text,
+  TouchableOpacity,
+  LayoutAnimation,
+} from 'react-native';
 import Animated, {
   useSharedValue,
   useDerivedValue,
@@ -8,13 +14,16 @@ import Animated, {
   withTiming,
   Easing,
 } from 'react-native-reanimated';
-import { useIsFocused } from '@react-navigation/native';
+import { NavigationContext, useIsFocused } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { RootStackParamList } from '../types/navigation';
 import { useCSSVariable } from 'uniwind';
 
 import Icon from './Icon';
+import { breastfeedingLabel } from '../utils/breastfeedingLabel';
 import NutrientPill from './NutrientPill';
 import DiaryMacroGoalBars from './DiaryMacroGoalBars';
-import { compareDays } from '@workspace/shared';
+import { compareDays, toDisplayCarbs } from '@workspace/shared';
 import { toLocalDateString } from '../utils/dateUtils';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { getNetCarbsValue } from '../utils/nutrientUtils';
@@ -23,8 +32,26 @@ import type { DailySummary } from '../types/dailySummary';
 import type { UserCustomNutrient } from '../hooks/useCustomNutrients';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { energyUnitLabel, formatEnergyNumber } from '../utils/energyUnit';
+import { formatLocalizedNumber } from '../localization';
 
-const CORE_MACROS = ['protein', 'carbs', 'fat'] as const;
+const MACRO_BAR_KEYS = ['protein', 'carbs', 'fat'] as const;
+type CoreMacroKey = 'protein' | 'carbs' | 'fat' | 'dietary_fiber';
+const EXTRA_BREAKDOWN_NUTRIENTS = [
+  'sugars',
+  'saturated_fat',
+  'monounsaturated_fat',
+  'polyunsaturated_fat',
+  'trans_fat',
+  'cholesterol',
+  'sodium',
+  'potassium',
+  'calcium',
+  'iron',
+  'vitamin_a',
+  'vitamin_c',
+  'caffeine_mg',
+  'alcohol_g',
+] as const;
 
 interface CalorieBarProps {
   eaten: number;
@@ -179,6 +206,9 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
   customNutrients,
 }) => {
   const { t } = useTranslation();
+  const navigation = useContext(NavigationContext) as
+    NativeStackNavigationProp<RootStackParamList> | undefined;
+  const [showFullBreakdown, setShowFullBreakdown] = useState(false);
   const energyUnit = useEnergyUnit();
   const diarySummaryVisible = useAppPreferencesStore(
     (s) => s.diarySummaryVisible
@@ -190,6 +220,31 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
     (s) => s.setDiarySummaryExpanded
   );
   const textSecondary = useCSSVariable('--color-text-secondary') as string;
+  const macroProtein = useCSSVariable('--color-macro-protein') as string;
+  const macroCarbs = useCSSVariable('--color-macro-carbs') as string;
+  const macroFat = useCSSVariable('--color-macro-fat') as string;
+  const macroFiber = useCSSVariable('--color-macro-fiber') as string;
+  const accentPrimary = useCSSVariable('--color-accent-primary') as string;
+  const nutrientColorMap: Record<string, string> = {
+    protein: macroProtein,
+    carbs: macroCarbs,
+    fat: macroFat,
+    dietary_fiber: macroFiber,
+    sugars: macroCarbs,
+    saturated_fat: macroFat,
+    monounsaturated_fat: macroFat,
+    polyunsaturated_fat: macroFat,
+    trans_fat: macroFat,
+    cholesterol: macroFat,
+    sodium: accentPrimary,
+    potassium: accentPrimary,
+    calcium: macroFiber,
+    iron: macroProtein,
+    vitamin_a: macroProtein,
+    vitamin_c: macroCarbs,
+    caffeine_mg: accentPrimary,
+    alcohol_g: macroFat,
+  };
 
   const rotation = useSharedValue(diarySummaryExpanded ? 0 : -90);
   useEffect(() => {
@@ -207,6 +262,20 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
 
   const { eaten, goal, remaining, progress } = summary.calorieBalance;
   const projection = summary.calorieBalance.tdeeProjection;
+  const fatLossEstimate = summary.calorieBalance.fatLossEstimate;
+  const fatLossEstimateNote = fatLossEstimate
+    ? fatLossEstimate.isPartialDay
+      ? t('diarySummary.deficitEstimateTodayNote', {
+          defaultValue:
+            'Includes resting burn. Full-day estimate if you eat nothing more today. Rough estimate using {{kcalPerKg}} kcal per kg. Not medical advice.',
+          kcalPerKg: formatLocalizedNumber(fatLossEstimate.kcalPerKg),
+        })
+      : t('diarySummary.deficitEstimateNote', {
+          defaultValue:
+            'Includes resting burn. Rough estimate using {{kcalPerKg}} kcal per kg. Not medical advice.',
+          kcalPerKg: formatLocalizedNumber(fatLossEstimate.kcalPerKg),
+        })
+    : '';
   // "High day +250 kcal" when calorie cycling moved today's goal (#2327).
   const cycling = summary.calorieCycling;
   const cyclingAmount =
@@ -228,18 +297,23 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
           unit: cyclingUnit,
         });
 
+  const lactationLabel = breastfeedingLabel(
+    summary.breastfeeding,
+    energyUnit,
+    t
+  );
+
   const handleToggleExpanded = () => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setDiarySummaryExpanded(!diarySummaryExpanded);
   };
 
-  const resolveCoreMacro = (key: (typeof CORE_MACROS)[number]) => {
+  const resolveCoreMacro = (key: CoreMacroKey) => {
     if (key === 'protein') {
       return {
-        key,
         label: t('nutrients.protein', { defaultValue: 'Protein' }),
         consumed: summary.protein.consumed,
-        goal: summary.protein.goal || 0,
+        goal: summary.protein.goal || undefined,
       };
     }
     if (key === 'carbs') {
@@ -247,19 +321,33 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
         ? getNetCarbsValue(summary.carbs.consumed, summary.fiber.consumed)
         : summary.carbs.consumed;
       return {
-        key,
         label: showNetCarbs
           ? t('nutrients.netCarbs', { defaultValue: 'Net Carbs' })
           : t('nutrients.carbs', { defaultValue: 'Carbs' }),
         consumed,
-        goal: summary.carbs.goal || 0,
+        goal:
+          summary.carbs.goal > 0
+            ? showNetCarbs
+              ? toDisplayCarbs(
+                  summary.carbs.goal,
+                  summary.fiber.goal ?? 0,
+                  'excluding_fiber'
+                )
+              : summary.carbs.goal
+            : undefined,
+      };
+    }
+    if (key === 'fat') {
+      return {
+        label: t('nutrients.fat', { defaultValue: 'Fat' }),
+        consumed: summary.fat.consumed,
+        goal: summary.fat.goal || undefined,
       };
     }
     return {
-      key,
-      label: t('nutrients.fat', { defaultValue: 'Fat' }),
-      consumed: summary.fat.consumed,
-      goal: summary.fat.goal || 0,
+      label: t('nutrients.fiber', { defaultValue: 'Fiber' }),
+      consumed: summary.fiber.consumed,
+      goal: summary.fiber.goal || undefined,
     };
   };
   // A past day is finished, so a macro well short of its goal is flagged.
@@ -305,9 +393,25 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
           remaining={remaining}
           progressPercent={progress / 100}
         />
+        {lactationLabel && (
+          <Text
+            className="text-xs text-text-muted mt-1"
+            testID="breastfeeding-label"
+          >
+            {lactationLabel}
+          </Text>
+        )}
       </TouchableOpacity>
       <DiaryMacroGoalBars
-        macros={CORE_MACROS.map(resolveCoreMacro)}
+        macros={MACRO_BAR_KEYS.map((key) => {
+          const macro = resolveCoreMacro(key);
+          return {
+            key,
+            label: macro.label,
+            consumed: macro.consumed,
+            goal: macro.goal ?? 0,
+          };
+        })}
         dayIsOver={dayIsOver}
       />
       {projection && (
@@ -344,32 +448,185 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
           </Text>
         </View>
       )}
+      {fatLossEstimate && (
+        <View
+          className="mt-2 rounded-lg bg-surface px-3 py-2"
+          testID="fat-loss-estimate"
+        >
+          <View className="flex-row items-start justify-between gap-2">
+            <Text className="flex-1 text-xs font-semibold text-text-primary">
+              {fatLossEstimate.deficitKcal >= 0
+                ? t('diarySummary.deficitEstimate', {
+                    defaultValue:
+                      'Estimated deficit: {{deficit}} {{unit}} · ≈ {{grams}} g body fat',
+                    deficit: formatEnergyNumber(
+                      fatLossEstimate.deficitKcal,
+                      energyUnit
+                    ),
+                    unit: energyUnitLabel(energyUnit, t),
+                    grams: formatLocalizedNumber(
+                      fatLossEstimate.fatChangeGrams
+                    ),
+                  })
+                : t('diarySummary.surplusEstimate', {
+                    defaultValue: 'Estimated surplus: {{surplus}} {{unit}}',
+                    surplus: formatEnergyNumber(
+                      Math.abs(fatLossEstimate.deficitKcal),
+                      energyUnit
+                    ),
+                    unit: energyUnitLabel(energyUnit, t),
+                  })}
+            </Text>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={t('diarySummary.deficitEstimateInfoLabel', {
+                defaultValue: 'About this estimate',
+              })}
+              hitSlop={8}
+              onPress={() =>
+                Alert.alert(
+                  t('diarySummary.deficitEstimateInfoLabel', {
+                    defaultValue: 'About this estimate',
+                  }),
+                  fatLossEstimateNote
+                )
+              }
+              testID="fat-loss-estimate-info"
+            >
+              <Icon name="info-circle" size={16} color={textSecondary} />
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
       {diarySummaryExpanded && (
-        <View className="flex-row flex-wrap justify-between gap-y-2 mt-3">
-          <NutrientPill
-            label={t('nutrients.fiber', { defaultValue: 'Fiber' })}
-            consumed={summary.fiber.consumed}
-            goal={summary.fiber.goal || undefined}
-          />
-          {customNutrientKeys.map((name) => {
-            const customDef = customNutrients.find((cn) => cn.name === name);
-            const meta = NUTRIENT_META[name];
-            const label = meta
-              ? getNutrientLabel(t, name)
-              : (customDef?.name ?? name);
-            const unit = meta?.unit ?? customDef?.unit ?? 'g';
-            const consumed = summary.customNutrientTotals[name] ?? 0;
-            const nutrientGoal = summary.customNutrientGoals[name] || undefined;
-            return (
-              <NutrientPill
-                key={name}
-                label={label}
-                consumed={consumed}
-                goal={nutrientGoal}
-                unit={unit}
-              />
-            );
-          })}
+        <View className="mt-3 gap-2">
+          <View className="flex-row flex-wrap justify-between gap-y-2">
+            {(() => {
+              const {
+                label,
+                consumed,
+                goal: macroGoal,
+              } = resolveCoreMacro('dietary_fiber');
+              return (
+                <TouchableOpacity
+                  key="dietary_fiber"
+                  className="w-[23%]"
+                  activeOpacity={0.7}
+                  onPress={() =>
+                    navigation?.navigate('NutrientTrends', {
+                      nutrientKey: 'dietary_fiber',
+                      nutrientLabel: label,
+                      unit: 'g',
+                      goal: macroGoal,
+                      initialDay: summary.date,
+                    })
+                  }
+                >
+                  <NutrientPill
+                    label={label}
+                    consumed={consumed}
+                    goal={macroGoal}
+                    accentColor={nutrientColorMap.dietary_fiber}
+                    fullWidth
+                  />
+                </TouchableOpacity>
+              );
+            })()}
+            {customNutrientKeys.map((name) => {
+              const customDef = customNutrients.find((cn) => cn.name === name);
+              const meta = NUTRIENT_META[name];
+              const label = meta
+                ? getNutrientLabel(t, name)
+                : (customDef?.name ?? name);
+              const unit = meta?.unit ?? customDef?.unit ?? 'g';
+              const consumed = summary.customNutrientTotals[name] ?? 0;
+              const nutrientGoal =
+                summary.customNutrientGoals[name] || undefined;
+              return (
+                <TouchableOpacity
+                  key={name}
+                  className="w-[23%]"
+                  activeOpacity={0.7}
+                  onPress={() =>
+                    navigation?.navigate('NutrientTrends', {
+                      nutrientKey: name,
+                      nutrientLabel: label,
+                      unit,
+                      goal: nutrientGoal,
+                      initialDay: summary.date,
+                    })
+                  }
+                >
+                  <NutrientPill
+                    label={label}
+                    consumed={consumed}
+                    goal={nutrientGoal}
+                    unit={unit}
+                    accentColor={nutrientColorMap[name] ?? accentPrimary}
+                    fullWidth
+                  />
+                </TouchableOpacity>
+              );
+            })}
+            {showFullBreakdown &&
+              EXTRA_BREAKDOWN_NUTRIENTS.map((key) => {
+                const meta = NUTRIENT_META[key];
+                const label = getNutrientLabel(t, key);
+                const unit = meta?.unit ?? 'g';
+                const consumed = (summary.foodEntries ?? []).reduce(
+                  (sum, entry) => {
+                    const raw = Number(
+                      (entry as unknown as Record<string, unknown>)[key] ?? 0
+                    );
+                    if (!Number.isFinite(raw) || raw === 0) return sum;
+                    const scale =
+                      entry.serving_size && entry.serving_size > 0
+                        ? entry.quantity / entry.serving_size
+                        : 1;
+                    return sum + raw * scale;
+                  },
+                  0
+                );
+                return (
+                  <TouchableOpacity
+                    key={key}
+                    className="w-[23%]"
+                    activeOpacity={0.7}
+                    onPress={() =>
+                      navigation?.navigate('NutrientTrends', {
+                        nutrientKey: key,
+                        nutrientLabel: label,
+                        unit,
+                        initialDay: summary.date,
+                      })
+                    }
+                  >
+                    <NutrientPill
+                      label={label}
+                      consumed={consumed}
+                      unit={unit}
+                      accentColor={nutrientColorMap[key]}
+                      fullWidth
+                    />
+                  </TouchableOpacity>
+                );
+              })}
+          </View>
+          <TouchableOpacity
+            onPress={() => setShowFullBreakdown((prev) => !prev)}
+            accessibilityRole="button"
+            className="self-start py-1"
+          >
+            <Text className="text-xs font-semibold text-accent-primary">
+              {showFullBreakdown
+                ? t('diarySummary.hideFullBreakdown', {
+                    defaultValue: 'Hide full nutrient breakdown',
+                  })
+                : t('diarySummary.showFullBreakdown', {
+                    defaultValue: 'Show full nutrient breakdown',
+                  })}
+            </Text>
+          </TouchableOpacity>
         </View>
       )}
     </View>

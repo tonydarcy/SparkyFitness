@@ -10,6 +10,7 @@ import {
   ResponsiveContainer,
   BarChart,
   Bar,
+  ReferenceLine,
 } from 'recharts';
 import { Scale, Ruler, Percent, Activity, Flame, Droplet } from 'lucide-react';
 import GlucoseCard from '@/pages/Reports/GlucoseCard';
@@ -23,14 +24,18 @@ import {
 import { useTranslation } from 'react-i18next';
 import ZoomableChart from '@/components/ZoomableChart';
 import { YearBoundaryLines } from '@/components/YearBoundaryLines';
+import { MedicationMarkLines } from '@/components/MedicationMarkLines';
+import type { MedicationMark } from '@/utils/medicationMarks';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { info, error } from '@/utils/logging';
 import { formatWeight, formatMeasurement } from '@/utils/numberFormatting';
 import {
   computeDailyWeightTrend,
+  computeMeasurementTrend,
   computeWeightTrend,
   forecastGoalDate,
   getPrecision,
+  impliedGoalWeight,
   summarizeWeightTrend,
 } from '@workspace/shared';
 import {
@@ -43,6 +48,7 @@ import {
   getTimeXAxisProps,
   prepareTimeChartData,
   REPORTS_CHART_SYNC_ID,
+  withReadingTrend,
 } from '@/utils/chartUtils';
 import {
   CheckInMeasurementsResponse,
@@ -183,16 +189,35 @@ export function generateReportsMeasurementsDefaultLayouts(
   } satisfies Record<Breakpoint, WidgetLayout[]>;
 }
 
+/**
+ * Where a measurement's rows carry its trend, in display and stored units. Weight
+ * names its own (`weightTrend`); the others follow the same pattern (`waistTrend`).
+ */
+const trendKeysFor = (metric: {
+  dataKey: string;
+  rawKey: string;
+  trendKey?: string;
+  trendRawKey?: string;
+}) => ({
+  trendKey: metric.trendKey ?? `${metric.dataKey}Trend`,
+  trendRawKey: metric.trendRawKey ?? `${metric.rawKey}Trend`,
+});
+
 // Stable fallback so a loading `measurementData` doesn't hand a fresh `[]` to
 // the chart memos each render and cascade re-renders through the widget grid.
 const EMPTY_MEASUREMENTS: CheckInMeasurementsResponse[] = [];
 const EMPTY_CUSTOM_CATEGORIES: CustomCategoriesResponse[] = [];
 const EMPTY_CUSTOM_MEASUREMENTS: CustomMeasurementsResponse[] = [];
+const EMPTY_MEDICATION_MARKS: MedicationMark[] = [];
 
 interface UseMeasurementChartWidgetsArgs {
   measurementData?: CheckInMeasurementsResponse[];
+  /** Days a medication's dose started or changed, drawn on every measurement chart. */
+  medicationMarks?: readonly MedicationMark[];
   /** Profile target weight in kg; enables the projected goal date. */
   targetWeightKg?: number | null;
+  /** Profile body fat goal in percent; draws the Body Fat % goal line. */
+  targetBodyFatPercent?: number | null;
   startDate?: string;
   endDate?: string;
   customCategories?: CustomCategoriesResponse[];
@@ -208,10 +233,12 @@ interface UseMeasurementChartWidgetsArgs {
 export function useMeasurementChartWidgets({
   measurementData = EMPTY_MEASUREMENTS,
   targetWeightKg = null,
+  targetBodyFatPercent = null,
   startDate = '',
   endDate = '',
   customCategories = EMPTY_CUSTOM_CATEGORIES,
   customMeasurementsData = EMPTY_CUSTOM_MEASUREMENTS,
+  medicationMarks = EMPTY_MEDICATION_MARKS,
 }: UseMeasurementChartWidgetsArgs): Widget[] {
   const { t } = useTranslation();
   const {
@@ -261,6 +288,23 @@ export function useMeasurementChartWidgets({
     [measurementData, weightTrendSmoothing, weightTrendEmaAlpha]
   );
 
+  // Body fat goes through the same smoothing and goal forecast as weight.
+  const bodyFatTrendPoints = React.useMemo(
+    () =>
+      computeMeasurementTrend(
+        measurementData.flatMap((d) =>
+          d.body_fat_percentage
+            ? [{ date: d.entry_date, value: Number(d.body_fat_percentage) }]
+            : []
+        )
+      ),
+    [measurementData]
+  );
+  const bodyFatTrendByDate = React.useMemo(
+    () => new Map(bodyFatTrendPoints.map((p) => [p.date, p.trend])),
+    [bodyFatTrendPoints]
+  );
+
   const displayWeightUnit = weightUnit === 'st_lbs' ? 'lbs' : weightUnit;
 
   // Kept in kg: the summary line passes these to `formatWeight`, which takes
@@ -276,6 +320,24 @@ export function useMeasurementChartWidgets({
       forecastDate: forecast?.date ?? null,
     };
   }, [trendPoints, targetWeightKg]);
+
+  // Implied goal weight stays in kg for `formatWeight`, like the weight summary.
+  const bodyFatTrendSummary = React.useMemo(() => {
+    const summary = summarizeWeightTrend(bodyFatTrendPoints);
+    if (!summary) return null;
+    const forecast = forecastGoalDate(bodyFatTrendPoints, targetBodyFatPercent);
+    const latestWeightTrend = trendPoints[trendPoints.length - 1]?.trend;
+    return {
+      currentTrend: summary.currentTrend,
+      weeklyRate: summary.weeklyRate,
+      forecastDate: forecast?.date ?? null,
+      impliedWeightKg: impliedGoalWeight(
+        latestWeightTrend,
+        summary.currentTrend,
+        targetBodyFatPercent
+      ),
+    };
+  }, [bodyFatTrendPoints, trendPoints, targetBodyFatPercent]);
 
   const chartData = React.useMemo(() => {
     const rows = measurementData.map((d) => ({
@@ -327,6 +389,10 @@ export function useMeasurementChartWidgets({
         : 0,
       rawBodyFat: d.body_fat_percentage,
       body_fat_percentage: d.body_fat_percentage || 0,
+      rawBodyFatTrend: bodyFatTrendByDate.get(d.entry_date),
+      bodyFatTrend: bodyFatTrendByDate.get(d.entry_date) ?? 0,
+      // Repeated on each row so the y axis domain takes the goal line in.
+      bodyFatGoal: targetBodyFatPercent ?? undefined,
       rawMuscleMass: d.muscle_mass_kg,
       muscle_mass_kg: d.muscle_mass_kg
         ? convertWeight(
@@ -354,6 +420,8 @@ export function useMeasurementChartWidgets({
   }, [
     measurementData,
     trendByDate,
+    bodyFatTrendByDate,
+    targetBodyFatPercent,
     displayWeightUnit,
     weightUnit,
     measurementUnit,
@@ -391,7 +459,7 @@ export function useMeasurementChartWidgets({
   );
 
   const getYAxisDomain = React.useCallback(
-    (data: unknown[], dataKey: string) => {
+    (data: unknown[], dataKey: string, additionalKeys?: string[]) => {
       const config = getChartConfig(dataKey);
       return calculateSmartYAxisDomain(
         data as unknown as ChartDataPoint[],
@@ -400,6 +468,7 @@ export function useMeasurementChartWidgets({
           marginPercent: config.marginPercent,
           minRangeThreshold: config.minRangeThreshold,
           useZeroBaseline: config.useZeroBaseline,
+          additionalKeys,
         }
       );
     },
@@ -492,6 +561,9 @@ export function useMeasurementChartWidgets({
         stroke: '#1abc9c',
         icon: Percent,
         showHeaderIcon: false,
+        trendKey: 'bodyFatTrend',
+        trendRawKey: 'rawBodyFatTrend',
+        goalKey: 'bodyFatGoal',
         formatValue: (val: number) => `${val.toFixed(1)}%`,
         axisTickFormat: (value: number) => value.toFixed(1),
       },
@@ -553,11 +625,43 @@ export function useMeasurementChartWidgets({
         icon: Flame,
         showHeaderIcon: false,
         formatValue: (val: number) =>
-          `${val} ${getEnergyUnitString(energyUnit)}`,
+          `${Math.round(convertEnergy(val, 'kcal', energyUnit))} ${getEnergyUnitString(energyUnit)}`,
         axisTickFormat: (value: number) => value.toFixed(0),
       },
     ],
-    [weightUnit, measurementUnit, energyUnit, getEnergyUnitString]
+    [
+      weightUnit,
+      measurementUnit,
+      energyUnit,
+      convertEnergy,
+      getEnergyUnitString,
+    ]
+  );
+
+  // Each chart's own rows: only days with that measurement, so its line joins
+  // across the days without one. Weight has its own smoothed trend; every other
+  // measurement gets a reading trend (in display and stored units, for the tooltip).
+  const seriesByMetric = React.useMemo(
+    () =>
+      new Map(
+        metrics.map((metric) => {
+          const rows = chartData.filter(
+            (d) => d[metric.dataKey as keyof typeof d]
+          );
+          const { trendKey, trendRawKey } = trendKeysFor(metric);
+          return [
+            metric.key,
+            metric.trendKey
+              ? rows
+              : withReadingTrend(
+                  withReadingTrend(rows, metric.dataKey, trendKey),
+                  metric.rawKey,
+                  trendRawKey
+                ),
+          ];
+        })
+      ),
+    [chartData, metrics]
   );
 
   return React.useMemo<Widget[]>(() => {
@@ -597,6 +701,9 @@ export function useMeasurementChartWidgets({
       ];
     }
 
+    const series = (metric: (typeof metrics)[number]) =>
+      seriesByMetric.get(metric.key) ?? [];
+
     const metricWidgets: Widget[] = metrics.map((metric) => ({
       key: metric.key,
       title: t(metric.titleKey, metric.defaultTitle),
@@ -614,7 +721,72 @@ export function useMeasurementChartWidgets({
                   )}
                   {t(metric.titleKey, metric.defaultTitle)} ({metric.unit})
                 </CardTitle>
-                {metric.trendKey && weightTrendSummary && (
+                {metric.key === 'body_fat_percentage' &&
+                  bodyFatTrendSummary && (
+                    <div
+                      className="text-xs text-muted-foreground space-y-0.5"
+                      data-testid="body-fat-trend-summary"
+                    >
+                      <p>
+                        {(() => {
+                          const value = `${bodyFatTrendSummary.currentTrend.toFixed(1)}%`;
+                          const rate =
+                            bodyFatTrendSummary.weeklyRate !== null
+                              ? `${bodyFatTrendSummary.weeklyRate > 0 ? '+' : ''}${bodyFatTrendSummary.weeklyRate.toFixed(1)}%`
+                              : null;
+                          const date = bodyFatTrendSummary.forecastDate
+                            ? formatDateInUserTimezone(
+                                bodyFatTrendSummary.forecastDate,
+                                'PP'
+                              )
+                            : null;
+                          if (rate && date)
+                            return t(
+                              'reports.bodyFatTrendRateAndForecast',
+                              'Trend {{value}} · {{rate}} per week · Goal projected {{date}}',
+                              { value, rate, date }
+                            );
+                          if (rate)
+                            return t(
+                              'reports.bodyFatTrendWithRate',
+                              'Trend {{value}} · {{rate}} per week',
+                              { value, rate }
+                            );
+                          if (date)
+                            return t(
+                              'reports.bodyFatTrendWithForecast',
+                              'Trend {{value}} · Goal projected {{date}}',
+                              { value, date }
+                            );
+                          return t(
+                            'reports.bodyFatTrendSummary',
+                            'Trend {{value}}',
+                            { value }
+                          );
+                        })()}
+                      </p>
+                      {targetBodyFatPercent != null && (
+                        <p data-testid="body-fat-goal-line">
+                          {bodyFatTrendSummary.impliedWeightKg !== null
+                            ? t(
+                                'reports.bodyFatGoalWithImpliedWeight',
+                                'Goal {{goal}} · about {{weight}} at your current lean mass (estimate)',
+                                {
+                                  goal: `${targetBodyFatPercent.toFixed(1)}%`,
+                                  weight: formatWeight(
+                                    bodyFatTrendSummary.impliedWeightKg,
+                                    weightUnit
+                                  ),
+                                }
+                              )
+                            : t('reports.bodyFatGoal', 'Goal {{goal}}', {
+                                goal: `${targetBodyFatPercent.toFixed(1)}%`,
+                              })}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                {metric.key === 'weight' && weightTrendSummary && (
                   <p
                     className="text-xs text-muted-foreground"
                     data-testid="weight-trend-summary"
@@ -684,15 +856,16 @@ export function useMeasurementChartWidgets({
                     <LineChart
                       syncId={REPORTS_CHART_SYNC_ID}
                       syncMethod={syncMethod}
-                      data={chartData.filter(
-                        (d) => d[metric.dataKey as keyof typeof d]
-                      )}
+                      data={series(metric)}
                     >
                       <CartesianGrid strokeDasharray="3 3" />
                       <YearBoundaryLines
-                        points={chartData.filter(
-                          (d) => d[metric.dataKey as keyof typeof d]
-                        )}
+                        points={series(metric)}
+                        mode={chartScaleMode}
+                      />
+                      <MedicationMarkLines
+                        points={series(metric)}
+                        marks={medicationMarks}
                         mode={chartScaleMode}
                       />
                       <XAxis
@@ -711,10 +884,11 @@ export function useMeasurementChartWidgets({
                         fontSize={10}
                         domain={
                           getYAxisDomain(
-                            chartData.filter(
-                              (d) => d[metric.dataKey as keyof typeof d]
-                            ),
-                            metric.dataKey
+                            series(metric),
+                            metric.dataKey,
+                            'goalKey' in metric && metric.goalKey
+                              ? [metric.goalKey]
+                              : undefined
                           ) || undefined
                         }
                         tickFormatter={metric.axisTickFormat}
@@ -726,9 +900,10 @@ export function useMeasurementChartWidgets({
                           name: unknown,
                           props: { payload?: Record<string, number> }
                         ) => {
-                          const isTrend = name === metric.trendKey;
+                          const isTrend =
+                            name === trendKeysFor(metric).trendKey;
                           const rawKey = isTrend
-                            ? metric.trendRawKey!
+                            ? trendKeysFor(metric).trendRawKey
                             : metric.rawKey;
                           return [
                             props.payload && props.payload[rawKey] !== undefined
@@ -753,10 +928,28 @@ export function useMeasurementChartWidgets({
                         dot={false}
                         isAnimationActive={false}
                       />
-                      {metric.trendKey && (
+                      {'goalKey' in metric &&
+                        metric.goalKey &&
+                        targetBodyFatPercent != null && (
+                          <ReferenceLine
+                            y={targetBodyFatPercent}
+                            stroke="hsl(var(--muted-foreground))"
+                            strokeDasharray="6 4"
+                            ifOverflow="extendDomain"
+                            label={{
+                              value: t('reports.goalLine', 'Goal'),
+                              position: 'insideTopRight',
+                              fontSize: 10,
+                              fill: 'hsl(var(--muted-foreground))',
+                            }}
+                          />
+                        )}
+                      {series(metric).some(
+                        (d) => trendKeysFor(metric).trendKey in d
+                      ) && (
                         <Line
                           type="monotone"
-                          dataKey={metric.trendKey}
+                          dataKey={trendKeysFor(metric).trendKey}
                           stroke="hsl(var(--foreground))"
                           strokeWidth={2}
                           strokeDasharray="5 3"
@@ -911,7 +1104,11 @@ export function useMeasurementChartWidgets({
           title,
           icon: Activity,
           render: () => (
-            <CustomMeasurementChart category={category} data={categoryData} />
+            <CustomMeasurementChart
+              category={category}
+              data={categoryData}
+              medicationMarks={medicationMarks}
+            />
           ),
         };
       });
@@ -928,7 +1125,10 @@ export function useMeasurementChartWidgets({
     dailyTrendByDate,
     metrics,
     chartData,
+    seriesByMetric,
     weightTrendSummary,
+    bodyFatTrendSummary,
+    targetBodyFatPercent,
     weightUnit,
     t,
     formatDateForChart,
@@ -941,5 +1141,6 @@ export function useMeasurementChartWidgets({
     customCategories,
     customMeasurementsData,
     measurementUnit,
+    medicationMarks,
   ]);
 }

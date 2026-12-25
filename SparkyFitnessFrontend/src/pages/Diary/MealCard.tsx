@@ -1,3 +1,5 @@
+import { CopyYesterdayButton } from './CopyYesterdayButton';
+import { type CopyTimeChoice } from './CopyTimeToggle';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -14,22 +16,17 @@ import {
 import {
   Edit,
   Trash2,
-  History,
   Utensils,
   ClipboardCopy,
   Copy,
   PlusCircle,
   Users,
-  MoreHorizontal,
   UtensilsCrossed,
+  Clock,
 } from 'lucide-react';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import { useState, type MouseEvent } from 'react';
+import { Label } from '@/components/ui/label';
+import { TimeInput } from '@/components/ui/TimeInput';
+import { useRef, useState, type MouseEvent } from 'react';
 import EnhancedFoodSearch from '../../components/FoodSearch/FoodSearch';
 import { FOOD_SEARCH_DIALOG_CONTENT_CLASS } from '../../components/FoodSearch/foodSearchDialogLayout';
 import { usePreferences } from '@/contexts/PreferencesContext';
@@ -39,7 +36,11 @@ import {
   getNutrientMetadata,
   formatNutrientValue,
 } from '@/utils/nutrientUtils';
-import { useCopyFoodEntriesFromYesterdayMutation } from '@/hooks/Diary/useFoodEntries';
+import { toDisplayCarbs } from '@workspace/shared';
+import {
+  useUpdateFoodEntryMutation,
+  useUpdateFoodEntryMealMutation,
+} from '@/hooks/Diary/useFoodEntries';
 import type { Food, FoodEntry, GlycemicIndex } from '@/types/food';
 import type { Meal, FoodEntryMeal } from '@/types/meal';
 import { formatTimeOfDayString } from '@/utils/timeFormatters';
@@ -63,6 +64,7 @@ interface MealTotals {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  added_sugars?: number | null;
   calcium?: number;
   glycemic_index?: GlycemicIndex;
   custom_nutrients?: Record<string, number>;
@@ -229,6 +231,7 @@ const EntryThumbnail = ({
 
 interface MealCardProps {
   meal: {
+    typeId: string;
     name: string;
     type: string;
     entries: (FoodEntry | FoodEntryMeal)[];
@@ -246,6 +249,8 @@ interface MealCardProps {
     itemType: 'foodEntry' | 'foodEntryMeal'
   ) => Promise<void>;
   getEntryNutrition: (entry: FoodEntry | FoodEntryMeal) => MealTotals;
+  copyTimeChoice?: CopyTimeChoice;
+  onEditCopyPreference?: () => void;
   onCopyClick: (mealType: string) => void;
   /** Copies one logged food; omitted where copying isn't offered. */
   onCopyEntry?: (entry: FoodEntry) => void;
@@ -271,6 +276,8 @@ const MealCard = ({
   onEditEntry,
   onRemoveEntry,
   getEntryNutrition,
+  copyTimeChoice,
+  onEditCopyPreference,
   onCopyClick,
   onCopyEntry,
   onCopyFamilyClick,
@@ -300,6 +307,7 @@ const MealCard = ({
     nutrientDisplayPreferences,
     getDateRelationToToday,
     timeFormat,
+    showNetCarbs,
   } = usePreferences();
   const isMobile = useIsMobile();
   const platform = isMobile ? 'mobile' : 'desktop';
@@ -307,6 +315,14 @@ const MealCard = ({
   const selectedDateRelation = getDateRelationToToday(selectedDate);
 
   const [internalFoodSearchOpen, setInternalFoodSearchOpen] = useState(false);
+  const [setTimeOpen, setSetTimeOpen] = useState(false);
+  const [selectedTimeEntryIds, setSelectedTimeEntryIds] = useState<string[]>(
+    []
+  );
+  const [bulkEntryTime, setBulkEntryTime] = useState('');
+  const [bulkEntryTimeTouched, setBulkEntryTimeTouched] = useState(false);
+  const [isUpdatingTimes, setIsUpdatingTimes] = useState(false);
+  const setTimeSessionRef = useRef(0);
   // One viewer for the whole card; the clicked row supplies its own images.
   const { lightboxProps, openLightbox } = useImageLightbox();
 
@@ -321,8 +337,56 @@ const MealCard = ({
   };
   const [searchParams] = useSearchParams();
   const highlightFoodId = searchParams.get('highlight') ?? null;
-  const { mutate: copyFoodEntriesFromYesterday } =
-    useCopyFoodEntriesFromYesterdayMutation();
+  const { mutateAsync: updateFoodEntry } = useUpdateFoodEntryMutation();
+  const { mutateAsync: updateFoodEntryMeal } = useUpdateFoodEntryMealMutation();
+
+  const handleSetTimeOpenChange = (open: boolean) => {
+    if (!open) {
+      setTimeSessionRef.current += 1;
+    }
+    setSetTimeOpen(open);
+  };
+
+  const openSetTimeDialog = () => {
+    setTimeSessionRef.current += 1;
+    setSelectedTimeEntryIds(meal.entries.map((item) => item.id));
+    setBulkEntryTime('');
+    setBulkEntryTimeTouched(false);
+    setSetTimeOpen(true);
+  };
+
+  const handleApplyBulkTime = async () => {
+    if (selectedTimeEntryIds.length === 0) return;
+    const sessionId = setTimeSessionRef.current;
+    setIsUpdatingTimes(true);
+    try {
+      const selectedItems = meal.entries.filter((item) =>
+        selectedTimeEntryIds.includes(item.id)
+      );
+      const timeVal = bulkEntryTime.trim() || null;
+      const results = await Promise.allSettled(
+        selectedItems.map((item) =>
+          'foods' in item && 'entry_date' in item
+            ? updateFoodEntryMeal({
+                id: item.id,
+                data: { entry_time: timeVal },
+              })
+            : updateFoodEntry({ id: item.id, data: { entry_time: timeVal } })
+        )
+      );
+      if (setTimeSessionRef.current !== sessionId) return;
+      const failedIds = selectedItems
+        .filter((_, idx) => results[idx]?.status === 'rejected')
+        .map((item) => item.id);
+      if (failedIds.length > 0) {
+        setSelectedTimeEntryIds(failedIds);
+      } else {
+        setSetTimeOpen(false);
+      }
+    } finally {
+      setIsUpdatingTimes(false);
+    }
+  };
   const getEnergyUnitString = (unit: 'kcal' | 'kJ'): string => {
     return unit === 'kcal'
       ? t('common.kcalUnit', 'kcal')
@@ -379,6 +443,7 @@ const MealCard = ({
     // ring still owns the day total, which is computed from its own arm.
     'water_ml',
     'alcohol_g',
+    'added_sugars',
   ];
 
   // Add custom nutrient names to summable nutrients list if they exist
@@ -416,13 +481,6 @@ const MealCard = ({
   const mealHasImages = meal.entries.some(
     (item) => mealCardEntryImages(item).length > 0
   );
-
-  const handleCopyFromYesterday = () => {
-    copyFoodEntriesFromYesterday({
-      mealType: meal.type,
-      targetDate: selectedDate,
-    });
-  };
 
   return (
     <>
@@ -570,43 +628,51 @@ const MealCard = ({
                   />
                 </DialogContent>
               </Dialog>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    aria-label={t('mealCard.moreActionsFor', {
-                      mealName: mealDisplayName,
-                      defaultValue: `More actions for ${mealDisplayName}`,
-                    })}
-                    title={t('mealCard.moreActions', 'More actions')}
-                  >
-                    <MoreHorizontal className="w-4 h-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem onClick={handleCopyFromYesterday}>
-                    <History className="w-4 h-4 mr-2" />
-                    {t('diary.copyAllFromYesterday', 'Copy all from yesterday')}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => onCopyClick(meal.type)}>
-                    <ClipboardCopy className="w-4 h-4 mr-2" />
-                    {t('diary.copyAllToDate', 'Copy entire day to date')}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() => onCopyFamilyClick(meal.type)}
-                  >
-                    <Users className="w-4 h-4 mr-2" />
-                    {t('diary.copyFamilyTitle', 'Copy Food with Family')}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() => onConvertToMealClick(meal.type)}
-                  >
-                    <PlusCircle className="w-4 h-4 mr-2" />
-                    {t('mealCreation.convertToMeal', 'Create Meal from Diary')}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              {meal.entries.length > 0 && (
+                <Button
+                  size="default"
+                  onClick={openSetTimeDialog}
+                  title={t('diary.setTimeForEntries', 'Set time for entries')}
+                  aria-label={t(
+                    'diary.setTimeForEntries',
+                    'Set time for entries'
+                  )}
+                >
+                  <Clock className="w-4 h-4" />
+                </Button>
+              )}
+              <Button
+                size="default"
+                onClick={() => onCopyClick(meal.typeId)}
+                title={t('mealCopy.toDate', 'Copy meal to date')}
+              >
+                <ClipboardCopy className="w-4 h-4" />
+              </Button>
+              <Button
+                size="default"
+                onClick={() => onCopyFamilyClick(meal.type)}
+                title={t('diary.copyFamilyTitle', 'Copy Food with Family')}
+              >
+                <Users className="w-4 h-4" />
+              </Button>
+              <CopyYesterdayButton
+                key={selectedDate}
+                name={meal.name}
+                mealType={meal.typeId}
+                targetDate={selectedDate}
+                choice={copyTimeChoice}
+                onEditPreference={onEditCopyPreference}
+              />
+              <Button
+                size="default"
+                onClick={() => onConvertToMealClick(meal.type)}
+                title={t(
+                  'mealCreation.convertToMeal',
+                  'Create Meal from Diary'
+                )}
+              >
+                <PlusCircle className="w-4 h-4" />
+              </Button>
             </div>
           </div>
         </CardHeader>
@@ -691,24 +757,42 @@ const MealCard = ({
                     nutrient,
                     customNutrients
                   );
-                  const value =
+                  const rawValue =
                     (entryNutrition[nutrient as keyof MealTotals] as number) ??
                     entryNutrition.custom_nutrients?.[nutrient] ??
                     0;
+                  // Unknown is not 0 g: other nutrients still fall back to 0.
+                  const isUnknown =
+                    nutrient === 'added_sugars' &&
+                    entryNutrition.added_sugars == null;
+                  const value =
+                    nutrient === 'carbs' && showNetCarbs
+                      ? toDisplayCarbs(
+                          rawValue,
+                          entryNutrition.dietary_fiber ?? 0,
+                          'excluding_fiber'
+                        )
+                      : rawValue;
+                  const label =
+                    nutrient === 'carbs' && showNetCarbs
+                      ? t('nutrition.netCarbs', 'Net Carbs')
+                      : t(metadata.label, metadata.defaultLabel);
 
-                  const displayValue =
-                    nutrient === 'calories'
+                  const displayValue = isUnknown
+                    ? '–'
+                    : nutrient === 'calories'
                       ? Math.round(
                           convertEnergy(value, 'kcal', energyUnit)
                         ).toString()
                       : formatNutrientValue(nutrient, value, customNutrients);
 
-                  const unitDisplay =
-                    nutrient === 'calories'
+                  const unitDisplay = isUnknown
+                    ? ''
+                    : nutrient === 'calories'
                       ? getEnergyUnitString(energyUnit)
                       : metadata.unit;
 
-                  return { metadata, displayValue, unitDisplay };
+                  return { metadata, displayValue, unitDisplay, label };
                 };
 
                 const mobileCalories = visibleNutrientsForGrid.includes(
@@ -830,8 +914,12 @@ const MealCard = ({
                           }}
                         >
                           {mobileNutrients.map((nutrient) => {
-                            const { metadata, displayValue, unitDisplay } =
-                              getNutrientDisplay(nutrient);
+                            const {
+                              metadata,
+                              displayValue,
+                              unitDisplay,
+                              label,
+                            } = getNutrientDisplay(nutrient);
                             const labelOverride =
                               MOBILE_NUTRIENT_LABEL_OVERRIDES[nutrient];
 
@@ -847,12 +935,14 @@ const MealCard = ({
                                   {unitDisplay}
                                 </div>
                                 <div className="mt-1 truncate text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                                  {labelOverride
-                                    ? t(
-                                        labelOverride.label,
-                                        labelOverride.defaultLabel
-                                      )
-                                    : t(metadata.label, metadata.defaultLabel)}
+                                  {nutrient === 'carbs' && showNetCarbs
+                                    ? label
+                                    : labelOverride
+                                      ? t(
+                                          labelOverride.label,
+                                          labelOverride.defaultLabel
+                                        )
+                                      : label}
                                 </div>
                               </div>
                             );
@@ -1003,7 +1093,7 @@ const MealCard = ({
                         }}
                       >
                         {visibleNutrientsForGrid.map((nutrient) => {
-                          const { metadata, displayValue, unitDisplay } =
+                          const { metadata, displayValue, unitDisplay, label } =
                             getNutrientDisplay(nutrient);
 
                           return (
@@ -1015,7 +1105,7 @@ const MealCard = ({
                                 {displayValue} {unitDisplay}
                               </div>
                               <div className="text-[10px] sm:text-xs text-gray-500">
-                                {t(metadata.label, metadata.defaultLabel)}
+                                {label}
                               </div>
                             </div>
                           );
@@ -1118,10 +1208,22 @@ const MealCard = ({
                       customNutrients
                     );
                     const val = totals[nutrient as keyof MealTotals];
-                    const value =
+                    const rawValue =
                       (typeof val === 'number' || typeof val === 'string'
                         ? val
                         : totals.custom_nutrients?.[nutrient]) ?? 0;
+                    const value =
+                      nutrient === 'carbs' && showNetCarbs
+                        ? toDisplayCarbs(
+                            Number(rawValue),
+                            Number(totals.dietary_fiber ?? 0),
+                            'excluding_fiber'
+                          )
+                        : rawValue;
+                    const label =
+                      nutrient === 'carbs' && showNetCarbs
+                        ? t('nutrition.netCarbs', 'Net Carbs')
+                        : t(metadata.label, metadata.defaultLabel);
 
                     const displayValue =
                       nutrient === 'calories'
@@ -1143,9 +1245,7 @@ const MealCard = ({
                         <div className={`font-bold ${metadata.color}`}>
                           {displayValue} {unitDisplay}
                         </div>
-                        <div className="text-xs text-gray-500">
-                          {t(metadata.label, metadata.defaultLabel)}
-                        </div>
+                        <div className="text-xs text-gray-500">{label}</div>
                       </div>
                     );
                   })}
@@ -1183,6 +1283,123 @@ const MealCard = ({
           </DialogContent>
         </Dialog>
       )}
+      <Dialog open={setTimeOpen} onOpenChange={handleSetTimeOpenChange}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {t('diary.setTimeForEntries', 'Set time for entries')}
+            </DialogTitle>
+            <DialogDescription>
+              {t(
+                'diary.setTimeForEntriesDescription',
+                'Choose which entries in this meal to update and set their time.'
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor={`bulk-time-${meal.type}`}>
+                {t('editFoodEntry.timeOptional', 'Time (optional)')}
+              </Label>
+              <div className="flex items-center gap-2">
+                <TimeInput
+                  id={`bulk-time-${meal.type}`}
+                  value={bulkEntryTime}
+                  onChange={(value) => {
+                    setBulkEntryTime(value);
+                    setBulkEntryTimeTouched(true);
+                  }}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setBulkEntryTime('');
+                    setBulkEntryTimeTouched(true);
+                  }}
+                  disabled={!bulkEntryTime && bulkEntryTimeTouched}
+                >
+                  {t('editFoodEntry.clear', 'Clear')}
+                </Button>
+              </div>
+            </div>
+            <div className="space-y-2 max-h-56 overflow-y-auto rounded-md border p-2">
+              <div className="flex items-center gap-2 pb-1 border-b">
+                <Checkbox
+                  id={`bulk-time-all-${meal.type}`}
+                  checked={
+                    meal.entries.length > 0 &&
+                    selectedTimeEntryIds.length === meal.entries.length
+                  }
+                  onCheckedChange={(checked) =>
+                    setSelectedTimeEntryIds(
+                      checked === true ? meal.entries.map((e) => e.id) : []
+                    )
+                  }
+                />
+                <Label
+                  htmlFor={`bulk-time-all-${meal.type}`}
+                  className="text-sm font-medium cursor-pointer"
+                >
+                  {t('common.selectAll', 'Select all')}
+                </Label>
+              </div>
+              {meal.entries.map((item) => {
+                const label = String(
+                  ('food_name' in item
+                    ? item.food_name
+                    : 'meal_name' in item
+                      ? item.meal_name
+                      : '') ?? ''
+                );
+                const checked = selectedTimeEntryIds.includes(item.id);
+                return (
+                  <div key={item.id} className="flex items-center gap-2 py-0.5">
+                    <Checkbox
+                      id={`bulk-time-item-${item.id}`}
+                      checked={checked}
+                      onCheckedChange={(isChecked) =>
+                        setSelectedTimeEntryIds((prev) =>
+                          isChecked === true
+                            ? [...prev, item.id]
+                            : prev.filter((id) => id !== item.id)
+                        )
+                      }
+                    />
+                    <Label
+                      htmlFor={`bulk-time-item-${item.id}`}
+                      className="text-sm cursor-pointer truncate flex-1"
+                    >
+                      {label}
+                    </Label>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => handleSetTimeOpenChange(false)}
+              >
+                {t('common.cancel', 'Cancel')}
+              </Button>
+              <Button
+                type="button"
+                disabled={
+                  selectedTimeEntryIds.length === 0 ||
+                  isUpdatingTimes ||
+                  !bulkEntryTimeTouched
+                }
+                onClick={() => void handleApplyBulkTime()}
+              >
+                {t('common.apply', 'Apply')}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
       <ImageLightbox {...lightboxProps} />
     </>
   );

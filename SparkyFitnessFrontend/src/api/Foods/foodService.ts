@@ -49,6 +49,7 @@ interface FoodPayload {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  added_sugars?: number | null;
   abv_percent?: number;
   custom_nutrients?: Record<string, string | number>;
 }
@@ -149,19 +150,6 @@ export const updateFoodEntriesSnapshot = async (
   });
 };
 
-/**
- * Re-fetches a food's details from the external source it was imported from.
- * Returns the refreshed data without saving anything — the caller applies it
- * to the open form and persists it on save.
- */
-export const refreshFoodFromSource = async (
-  foodId: string
-): Promise<{ food: Food }> => {
-  return apiCall(`/foods/${foodId}/refresh-from-source`, {
-    method: 'POST',
-  });
-};
-
 export const getRecentAndTopFoods = async (
   limit: number,
   mealType?: string
@@ -237,7 +225,7 @@ export const searchBarcodeV2 = async (
   if (providerId) params['providerId'] = providerId;
 
   return barcodeLookupResponseSchema.parse(
-    await apiCall(`/v2/foods/barcode/${barcode}`, {
+    await apiCall(`/v2/foods/barcode/${encodeURIComponent(barcode)}`, {
       method: 'GET',
       params,
     })

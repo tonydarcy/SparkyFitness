@@ -1,21 +1,26 @@
 import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
-import type {
-  CreateGymMachineBody,
-  GymMachineResponse,
-  UpdateGymMachineBody,
+import {
+  parseMachineWeightStack,
+  type CreateGymMachineBody,
+  type GymMachineResponse,
+  type UpdateGymMachineBody,
 } from '@workspace/shared';
+
+// The presets the reader can see that link a machine, for the machine row
+// named `alias`. The alias is always a constant of this file, never input.
+const presetCountSql = (alias: string) => `(
+      SELECT COUNT(DISTINCT wpe.workout_preset_id)
+      FROM workout_preset_exercises wpe
+      WHERE wpe.machine_id = ${alias}.id
+    )`;
 
 // preset_count counts presets the reader can see that link the machine.
 const MACHINE_SELECT = `
   SELECT
-    gm.id, gm.user_id, gm.name, gm.label, gm.brand, gm.notes,
-    gm.created_at, gm.updated_at,
-    (
-      SELECT COUNT(DISTINCT wpe.workout_preset_id)
-      FROM workout_preset_exercises wpe
-      WHERE wpe.machine_id = gm.id
-    ) AS preset_count
+    gm.id, gm.user_id, gm.name, gm.label, gm.brand, gm.notes, gm.image_url,
+    gm.weight_stack, gm.created_at, gm.updated_at,
+    ${presetCountSql('gm')} AS preset_count
   FROM gym_machines gm`;
 
 function toIso(value: unknown): string {
@@ -34,6 +39,8 @@ function mapRow(row: Record<string, unknown>): GymMachineResponse {
     label: textOrNull(row.label),
     brand: textOrNull(row.brand),
     notes: textOrNull(row.notes),
+    image_url: textOrNull(row.image_url),
+    weight_stack: parseMachineWeightStack(row.weight_stack),
     preset_count: Number(row.preset_count ?? 0),
     created_at: toIso(row.created_at),
     updated_at: toIso(row.updated_at),
@@ -96,17 +103,18 @@ export async function createGymMachine(
     // that another request deleted in between. A new machine has no presets.
     const inserted = await client.query(
       `INSERT INTO gym_machines (
-         user_id, name, label, brand, notes,
+         user_id, name, label, brand, notes, weight_stack,
          created_by_user_id, updated_by_user_id
-       ) VALUES ($1, $2, $3, $4, $5, $6, $6)
-       RETURNING id, user_id, name, label, brand, notes, created_at,
-         updated_at, 0 AS preset_count`,
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+       RETURNING id, user_id, name, label, brand, notes, image_url,
+         weight_stack, created_at, updated_at, 0 AS preset_count`,
       [
         userId,
         data.name,
         data.label ?? null,
         data.brand ?? null,
         data.notes ?? null,
+        data.weight_stack ? JSON.stringify(data.weight_stack) : null,
         actor,
       ]
     );
@@ -131,7 +139,9 @@ export async function updateGymMachine(
          label = CASE WHEN $5::boolean THEN $6 ELSE label END,
          brand = CASE WHEN $7::boolean THEN $8 ELSE brand END,
          notes = CASE WHEN $9::boolean THEN $10 ELSE notes END,
-         updated_by_user_id = $11,
+         weight_stack = CASE WHEN $11::boolean THEN $12::jsonb
+                             ELSE weight_stack END,
+         updated_by_user_id = $13,
          updated_at = NOW()
        WHERE id = $1 AND user_id = $2
        RETURNING id`,
@@ -146,6 +156,8 @@ export async function updateGymMachine(
         data.brand ?? null,
         data.notes !== undefined,
         data.notes ?? null,
+        data.weight_stack !== undefined,
+        data.weight_stack ? JSON.stringify(data.weight_stack) : null,
         authenticatedUserId ?? userId,
       ]
     );
@@ -169,6 +181,60 @@ export async function deleteGymMachine(
       [machineId, userId]
     );
     return (result.rowCount ?? 0) > 0;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Sets (or, with null, clears) a machine's photo. Returns the updated machine
+ * and the photo it had before so the caller can delete the replaced file, or
+ * null when the machine does not exist.
+ */
+export async function setGymMachineImage(
+  userId: string,
+  machineId: string,
+  imageUrl: string | null,
+  authenticatedUserId?: string
+): Promise<{
+  machine: GymMachineResponse;
+  previousImageUrl: string | null;
+} | null> {
+  const client = await getClient(userId, authenticatedUserId);
+  try {
+    // One statement reads the old photo (locking the row), writes the new one
+    // and returns the machine. So two saves at the same moment can't both see
+    // the same old photo and leave a file nothing deletes, and nothing can
+    // fail between the write and the answer, which would leave the caller not
+    // knowing whether the new photo was saved.
+    const result = await client.query(
+      `WITH previous AS (
+         SELECT image_url FROM gym_machines
+          WHERE id = $1 AND user_id = $2
+            FOR UPDATE
+       ),
+       updated AS (
+         UPDATE gym_machines gm SET
+           image_url = $3,
+           updated_by_user_id = $4,
+           updated_at = NOW()
+         FROM previous
+         WHERE gm.id = $1 AND gm.user_id = $2
+         RETURNING gm.id, gm.user_id, gm.name, gm.label, gm.brand, gm.notes,
+           gm.image_url, gm.weight_stack, gm.created_at, gm.updated_at,
+           previous.image_url AS previous_image_url
+       )
+       SELECT updated.*,
+         ${presetCountSql('updated')} AS preset_count
+       FROM updated`,
+      [machineId, userId, imageUrl, authenticatedUserId ?? userId]
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    return {
+      machine: mapRow(row),
+      previousImageUrl: textOrNull(row.previous_image_url),
+    };
   } finally {
     client.release();
   }

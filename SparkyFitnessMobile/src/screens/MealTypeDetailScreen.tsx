@@ -1,4 +1,10 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -16,9 +22,11 @@ import ServerGate from '../components/ServerGate';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import { useDailySummary, useServerConnection, useMealTypes } from '../hooks';
 import { useCopyFoodEntries } from '../hooks/useCopyFoodEntries';
+import { subscribeAccountChanged } from '../offline/events';
 import { usePreferences } from '../hooks/usePreferences';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { formatDateLabel } from '../utils/dateUtils';
+import { diaryEntryImage } from '../utils/foodImages';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { energyUnitLabel, formatEnergyNumber } from '../utils/energyUnit';
 import {
@@ -55,9 +63,11 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
     enabled: isConnected,
   });
   const { preferences } = usePreferences({ enabled: isConnected });
-  const showNetCarbs = preferences?.show_net_carbs === true;
+  const showNetCarbs =
+    preferences?.show_net_carbs === true ||
+    preferences?.carb_display_basis === 'excluding_fiber';
 
-  const { mealTypes } = useMealTypes();
+  const { mealTypes, allMealTypes } = useMealTypes();
 
   const [refreshing, setRefreshing] = useState(false);
 
@@ -90,11 +100,15 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
         summary?.foodEntries ?? [],
         mealTypeId,
         mealTypeName,
-        mealTypes
+        allMealTypes
       ),
-    [summary?.foodEntries, mealTypeId, mealTypeName, mealTypes]
+    [summary?.foodEntries, mealTypeId, mealTypeName, allMealTypes]
   );
   const nutrition = useMemo(() => calculateMealNutrition(entries), [entries]);
+  const mealHasImages = useMemo(
+    () => entries.some((entry) => diaryEntryImage(entry) !== null),
+    [entries]
+  );
   const isSystemMealType = resolvedType ? resolvedType.user_id === null : false;
   const targetCalories = useMemo(
     () =>
@@ -107,14 +121,23 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
     [isSystemMealType, summary, mealTypeName]
   );
 
-  const { copyMeal, isPending: isCopying } = useCopyFoodEntries({
+  useEffect(() => {
+    // Reauthentication can leave this screen mounted. Dismiss the old
+    // selection now, before a late response could close a new copy sheet.
+    return subscribeAccountChanged(() => copySheetRef.current?.dismiss());
+  }, []);
+
+  const { copyMealToDays, isPending: isCopying } = useCopyFoodEntries({
     onSuccess: () => copySheetRef.current?.dismiss(),
+    onManySuccess: () => copySheetRef.current?.dismiss(),
   });
   // "other" is a synthetic bucket that aggregates every non-standard meal type,
   // so it has no single real meal type to copy from (the server would match
   // nothing). Only offer copy for concrete meal types.
   const canCopy =
-    isConnected && entries.length > 0 && mealTypeName.toLowerCase() !== 'other';
+    isConnected &&
+    entries.length > 0 &&
+    (!!mealTypeId || mealTypeName.toLowerCase() !== 'other');
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -223,6 +246,7 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
               key={entry.id || index}
               entry={entry}
               nutrition={calculateEntryNutrition(entry)}
+              reserveThumbnailSpace={mealHasImages}
               onAdjustServing={(foodEntry) =>
                 servingSheetRef.current?.present(foodEntry)
               }
@@ -311,7 +335,7 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
       <CopyMealSheet
         ref={copySheetRef}
         isPending={isCopying}
-        onCopy={(payloads) => copyMeal(payloads)}
+        onCopy={(payloads) => copyMealToDays(payloads)}
       />
     </View>
   );

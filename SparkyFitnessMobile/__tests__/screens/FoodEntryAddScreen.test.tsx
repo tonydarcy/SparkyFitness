@@ -6,6 +6,9 @@ import {
 } from './helpers/nativeHeaderTestUtils';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
+import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
+import { useEnergyUnit } from '../../src/hooks/useEnergyUnit';
 import FoodEntryAddScreen from '../../src/screens/FoodEntryAddScreen';
 import { FooterSaveBar } from '../../src/components/FormScreenChrome';
 import { useMealTypes, useToggleFavorite } from '../../src/hooks';
@@ -21,10 +24,15 @@ import { useAddFoodEntryMeal } from '../../src/hooks/useAddFoodEntryMeal';
 import { setPendingMealIngredientSelection } from '../../src/services/mealBuilderSelection';
 import { setPendingMealPlanSelection } from '../../src/services/mealPlanSelection';
 import { consumePendingRecipeImportSelection } from '../../src/services/recipeImportSelection';
+import { consumePendingContainerLinkSelection } from '../../src/services/waterContainerLinkSelection';
 import { consumePendingActionTagSelection } from '../../src/services/actionTagSelection';
 import { buildMealIngredientDraft } from '../../src/utils/mealBuilderDraft';
 import type { BarcodeLookupContext } from '../../src/utils/barcodeFoods';
-import { foodItemToFoodInfo, mealToFoodInfo } from '../../src/types/foodInfo';
+import {
+  foodItemToFoodInfo,
+  mealIngredientDraftToFoodInfo,
+  mealToFoodInfo,
+} from '../../src/types/foodInfo';
 import type { FoodInfoItem } from '../../src/types/foodInfo';
 import type { FoodItem } from '../../src/types/foods';
 import type { MealFood } from '../../src/types/meals';
@@ -42,7 +50,7 @@ let mockRecipeScope: string | null = 'owner-server';
 let mockUseRealStepperInput = false;
 const mockRecipeClient = new (jest.requireActual(
   '@tanstack/react-query'
-).QueryClient)();
+).QueryClient)({ defaultOptions: { queries: { gcTime: Infinity } } });
 const mockBarcodeSources = jest.fn();
 jest.mock('../../src/components/BarcodeSources', () => ({
   __esModule: true,
@@ -146,6 +154,27 @@ const mockUseLastCookedFoodEntry = jest.fn(() => ({ data: null }));
 jest.mock('../../src/hooks/useLastCookedFoodEntry', () => ({
   useLastCookedFoodEntry: (...args: unknown[]) =>
     mockUseLastCookedFoodEntry(...args),
+}));
+
+// The account's "starting quantity" setting (#3929) and the amount last logged.
+let mockQuantityMode = 'current';
+jest.mock('../../src/hooks/useFoodLoggingPreferences', () => ({
+  useFoodLoggingPreferences: () => ({
+    quantityMode: mockQuantityMode,
+    shareFoodsPublic: false,
+    shareExercisesPublic: false,
+  }),
+}));
+const mockUseLastLoggedPortion = jest.fn((..._args: unknown[]) => ({
+  data: null as null | {
+    quantity: number;
+    unit: string;
+    variant_id: string | null;
+  },
+}));
+jest.mock('../../src/hooks/useLastLoggedPortion', () => ({
+  useLastLoggedPortion: (...args: unknown[]) =>
+    mockUseLastLoggedPortion(...args),
 }));
 
 jest.mock('../../src/hooks/useFoodVariants', () => ({
@@ -258,6 +287,23 @@ jest.mock('../../src/components/StepperInput', () => {
   };
 });
 
+interface MockPickerOption {
+  label: string;
+  value: string;
+}
+interface MockPickerProps {
+  options?: MockPickerOption[];
+  sections?: { options: MockPickerOption[] }[];
+  value: string;
+  onSelect: (value: string) => void;
+  renderTrigger?: (props: {
+    onPress: () => void;
+    selectedOption: MockPickerOption | undefined;
+  }) => React.ReactNode;
+  createOption?: (query: string) => MockPickerOption | null;
+}
+// Text "typed" into a unit picker that offers to add units.
+let mockTypedUnit = '';
 jest.mock('../../src/components/BottomSheetPicker', () => {
   const React = require('react');
   const { Pressable, Text, View } = require('react-native');
@@ -269,18 +315,19 @@ jest.mock('../../src/components/BottomSheetPicker', () => {
       value,
       onSelect,
       renderTrigger,
-    }: any) => {
-      const options =
-        flatOptions ?? sections.flatMap((section: any) => section.options);
+      createOption,
+    }: MockPickerProps) => {
+      const listed =
+        flatOptions ?? sections?.flatMap((section) => section.options) ?? [];
+      const typed = mockTypedUnit ? createOption?.(mockTypedUnit) : null;
+      const options = typed ? [...listed, typed] : listed;
       return (
         <View>
           {renderTrigger?.({
             onPress: () => {},
-            selectedOption: options.find(
-              (option: any) => option.value === value
-            ),
+            selectedOption: options.find((option) => option.value === value),
           })}
-          {options.map((option: any) => (
+          {options.map((option) => (
             <Pressable
               key={option.value}
               onPress={() => onSelect(option.value)}
@@ -307,7 +354,7 @@ jest.mock('../../src/components/FoodUnitSelectorSheet', () => {
             key={variant.id ?? `variant-${index}`}
             onPress={() => onSelect({ kind: 'existing', variant })}
           >
-            <Text>{`${variant.serving_size} ${variant.serving_unit} (${Math.round(variant.calories)} cal)`}</Text>
+            <Text>{`${variant.serving_size} ${variant.serving_unit} (${Math.round(variant.calories)} kcal)`}</Text>
           </Pressable>
         ))}
         <Pressable
@@ -503,6 +550,7 @@ describe('FoodEntryAddScreen', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockTypedUnit = '';
     mockRecipeScope = 'owner-server';
     mockUseRealStepperInput = false;
     mockNavigation.isFocused.mockReturnValue(true);
@@ -1349,9 +1397,9 @@ describe('FoodEntryAddScreen', () => {
       const screen = renderScreen(params);
       fireEvent.changeText(screen.getByDisplayValue('600'), '800');
       if (path === 'handler') {
-        fireEvent.press(screen.getAllByText('50 g (70 cal)')[0]);
+        fireEvent.press(screen.getAllByText('50 g (70 kcal)')[0]);
         expect(screen.getByDisplayValue('800')).toBeTruthy();
-        fireEvent.press(screen.getAllByText('1 kg (900 cal)')[0]);
+        fireEvent.press(screen.getAllByText('1 kg (900 kcal)')[0]);
       } else {
         // Saved variants arrive from the existing API hook after the amount was edited.
         mockUseFoodVariants.mockReturnValue({
@@ -1679,10 +1727,10 @@ describe('FoodEntryAddScreen', () => {
       },
     });
     fireEvent.changeText(screen.getByDisplayValue('600'), '.');
-    fireEvent.press(screen.getAllByText('50 g (70 cal)')[0]);
+    fireEvent.press(screen.getAllByText('50 g (70 kcal)')[0]);
     expect(screen.getByTestId('quantity-input').props.value).toBe('.');
     fireEvent.changeText(screen.getByTestId('quantity-input'), '800');
-    fireEvent.press(screen.getAllByText('100 ml (120 cal)')[0]);
+    fireEvent.press(screen.getAllByText('100 ml (120 kcal)')[0]);
     expect(screen.getByTestId('quantity-input').props.value).toBe('');
     fireEvent.press(screen.getByText('Add Food'));
     expect(mockBuildMealIngredientDraft).not.toHaveBeenCalled();
@@ -1890,6 +1938,513 @@ describe('FoodEntryAddScreen', () => {
       );
     });
   });
+
+  const loggedYogurt = {
+    food_entry_id: 'logged-row',
+    food_id: 'food-1',
+    food_name: 'Yogurt',
+    brand: null,
+    quantity: 100,
+    unit: 'g',
+    serving_size: 100,
+    serving_unit: 'g',
+    calories: 85,
+    protein: 6,
+    carbs: 4,
+    fat: 2,
+  };
+
+  it.each(['variant-1', undefined])(
+    'shows the logged serving until a library serving is picked (logged variant %s)',
+    (variant_id) => {
+      // In the library variant-1 is now 1 cup. A deleted variant also has
+      // no live option for the grams recorded in the diary.
+      const screen = renderScreen({
+        item: mealIngredientDraftToFoodInfo({ ...loggedYogurt, variant_id }),
+        pickerMode: 'meal-builder',
+        ingredientIndex: 0,
+      });
+      expect(screen.getByText('g')).toBeTruthy();
+      expect(screen.getByText(/100 g per serving/)).toBeTruthy();
+      expect(screen.queryByText(/1 cup per serving/)).toBeNull();
+      fireEvent.changeText(screen.getByTestId('quantity-input'), '150');
+      fireEvent.press(screen.getByText('100 g (85 kcal)'));
+      expect(screen.getByTestId('quantity-input').props.value).toBe('150');
+      fireEvent.press(screen.getByText('1 cup (100 kcal)'));
+      expect(screen.getByText(/1 cup per serving/)).toBeTruthy();
+      fireEvent.changeText(screen.getByTestId('quantity-input'), '2');
+      fireEvent.press(screen.getByText('Add Food'));
+      expect(mockSetPendingMealIngredientSelection).toHaveBeenCalledWith({
+        ingredient: expect.objectContaining({
+          variant_id: 'variant-1',
+          quantity: 2,
+          serving_size: 1,
+          unit: 'cup',
+          calories: 100,
+        }),
+        ingredientIndex: 0,
+      });
+    }
+  );
+
+  const savedYogurt = {
+    ...loggedYogurt,
+    variant_id: 'variant-1',
+    polyunsaturated_fat: 0.5,
+    monounsaturated_fat: 1,
+    custom_nutrients: { iodine: 3 },
+  };
+
+  it('refreshes both serving choices when the mounted screen changes language', async () => {
+    await initializeI18n('en');
+    const logged = {
+      ...savedYogurt,
+      serving_size: 1.5,
+      serving_unit: 'cup',
+      quantity: 1.5,
+      unit: 'cup',
+    };
+    mockUseFoodVariants.mockReturnValue({
+      variants: [{ ...logged, id: 'variant-1', protein: 9 }],
+      isLoading: false,
+      isError: false,
+    });
+    const screen = renderScreen({
+      item: mealIngredientDraftToFoodInfo(logged),
+      pickerMode: 'meal-builder',
+      ingredientIndex: 0,
+    });
+    expect(screen.getAllByText(/1\.5 cups \(85 kcal\)/)).toHaveLength(2);
+
+    try {
+      await act(async () => {
+        await i18n.changeLanguage('pl');
+      });
+      const serving = `1,5 ${catalogText('pl', 'foodUnit.unitPlurals.cup_few')} (85 ${catalogText('pl', 'common.kcalUnit')})`;
+      expect(screen.getAllByText(serving, { exact: false })).toHaveLength(2);
+      expect(screen.queryByText(/1\.5 cups \(85 kcal\)/)).toBeNull();
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage('en');
+      });
+    }
+  });
+
+  it('displays both versions in kJ and returns the chosen serving in kcal', () => {
+    mockUseFoodVariants.mockReturnValue({
+      variants: [{ ...savedYogurt, id: 'variant-1', protein: 9 }],
+      isLoading: false,
+      isError: false,
+    });
+    jest.mocked(useEnergyUnit).mockReturnValue('kJ');
+    try {
+      const screen = renderScreen({
+        item: mealIngredientDraftToFoodInfo(savedYogurt),
+        pickerMode: 'meal-builder',
+        ingredientIndex: 0,
+      });
+      expect(screen.getByText('100 g (356 kJ) — Logged')).toBeTruthy();
+      fireEvent.press(screen.getByText('100 g (356 kJ) — Current'));
+      fireEvent.press(screen.getByText('Add Food'));
+      expect(mockSetPendingMealIngredientSelection).toHaveBeenCalledWith({
+        ingredientIndex: 0,
+        ingredient: expect.objectContaining({ calories: 85, protein: 9 }),
+      });
+    } finally {
+      jest.mocked(useEnergyUnit).mockReturnValue('kcal');
+    }
+  });
+
+  it.each([
+    { protein: 9 },
+    { custom_nutrients: { iodine: 6 } },
+    { custom_nutrients: { iodine: 3, zinc: 0 } },
+    { polyunsaturated_fat: 0.25, monounsaturated_fat: 1.5 },
+    { sodium: 0 },
+    { water_ml: 60 },
+  ])(
+    'offers the current serving when only nutrition changes (%j)',
+    (change) => {
+      const current = { ...savedYogurt, id: 'variant-1', ...change };
+      mockUseFoodVariants.mockReturnValue({
+        variants: [current],
+        isLoading: false,
+        isError: false,
+      });
+      const screen = renderScreen({
+        item: mealIngredientDraftToFoodInfo(savedYogurt),
+        pickerMode: 'meal-builder',
+        ingredientIndex: 0,
+      });
+      expect(screen.getByText('100 g (85 kcal) — Logged')).toBeTruthy();
+      fireEvent.press(screen.getByText('100 g (85 kcal) — Current'));
+      fireEvent.press(screen.getByText('Add Food'));
+      expect(mockSetPendingMealIngredientSelection).toHaveBeenCalledWith({
+        ingredient: expect.objectContaining({
+          variant_id: 'variant-1',
+          protein: current.protein,
+          polyunsaturated_fat: current.polyunsaturated_fat,
+          monounsaturated_fat: current.monounsaturated_fat,
+          custom_nutrients: current.custom_nutrients,
+          ...change,
+        }),
+        ingredientIndex: 0,
+      });
+    }
+  );
+
+  it.each([
+    ['trace', 0, 2],
+    ['trace', 'unknown', 2],
+    ['trace', 'trace', 1],
+    ['3', 3, 1],
+  ] as const)(
+    'compares logged %s and current %s custom amounts',
+    (logged, current, count) => {
+      mockUseFoodVariants.mockReturnValue({
+        variants: [
+          {
+            ...savedYogurt,
+            id: 'variant-1',
+            custom_nutrients: { selenium: current },
+          },
+        ],
+        isLoading: false,
+        isError: false,
+      });
+      const screen = renderScreen({
+        item: mealIngredientDraftToFoodInfo({
+          ...savedYogurt,
+          custom_nutrients: { selenium: logged },
+        }),
+        pickerMode: 'meal-builder',
+        ingredientIndex: 0,
+      });
+      expect(screen.getAllByText(/100 g \(85 kcal\)/)).toHaveLength(count);
+    }
+  );
+
+  it.each([false, true])(
+    'keeps the chosen serving after Adjust nutrition (picked current: %s)',
+    (pickedCurrent) => {
+      const logged = { ...savedYogurt, glycemic_index: 'low' };
+      const current = {
+        ...savedYogurt,
+        id: 'variant-1',
+        protein: 9,
+        glycemic_index: 'high',
+      };
+      mockUseFoodVariants.mockReturnValue({
+        variants: [current],
+        isLoading: false,
+        isError: false,
+      });
+      const screen = renderScreen({
+        item: mealIngredientDraftToFoodInfo(logged),
+        pickerMode: 'meal-builder',
+        ingredientIndex: 0,
+        adjustedUnitSelection: {
+          kind: 'existing',
+          variant: pickedCurrent
+            ? current
+            : { ...logged, id: current.id, isLoggedSnapshot: true },
+        },
+        adjustedValues: {
+          name: 'Yogurt',
+          servingSize: '100',
+          servingUnit: 'g',
+          calories: '85',
+          protein: pickedCurrent ? '9' : '6',
+          carbs: '4',
+          fat: '2',
+        },
+      });
+      fireEvent.press(screen.getByText('Add Food'));
+      expect(mockSetPendingMealIngredientSelection).toHaveBeenCalledWith({
+        ingredientIndex: 0,
+        ingredient: expect.objectContaining({
+          variant_id: current.id,
+          protein: pickedCurrent ? 9 : 6,
+          glycemic_index: pickedCurrent ? 'high' : 'low',
+          ...(pickedCurrent ? {} : { food_entry_id: logged.food_entry_id }),
+        }),
+      });
+    }
+  );
+
+  it.each(['high', undefined])(
+    'uses the converted Current draft glycemic index (%s) even when the logged serving had a value',
+    (glycemic_index) => {
+      const logged = { ...savedYogurt, glycemic_index: 'low' };
+      const current = {
+        ...savedYogurt,
+        id: 'variant-1',
+        protein: 9,
+        glycemic_index,
+      };
+      mockUseFoodVariants.mockReturnValue({
+        variants: [current],
+        isLoading: false,
+        isError: false,
+      });
+      const screen = renderScreen({
+        item: mealIngredientDraftToFoodInfo(logged),
+        pickerMode: 'meal-builder',
+        ingredientIndex: 0,
+        adjustedUnitSelection: {
+          kind: 'draft',
+          variant: {
+            serving_size: 1,
+            serving_unit: 'oz',
+            calories: 24,
+            protein: 2.55,
+            carbs: 1.13,
+            fat: 0.57,
+            glycemic_index,
+          },
+        },
+        adjustedValues: {
+          name: 'Yogurt',
+          servingSize: '1',
+          servingUnit: 'oz',
+          calories: '24',
+          protein: '2.55',
+          carbs: '1.13',
+          fat: '0.57',
+        },
+      });
+      fireEvent.press(screen.getByText('Add Food'));
+      expect(mockSetPendingMealIngredientSelection).toHaveBeenCalledWith({
+        ingredientIndex: 0,
+        ingredient: expect.objectContaining({
+          unit: 'oz',
+          protein: 2.55,
+          glycemic_index,
+        }),
+      });
+    }
+  );
+
+  it.each([6, 9])(
+    'keeps the logged serving by default with %i g of protein in the library',
+    (protein) => {
+      mockUseFoodVariants.mockReturnValue({
+        variants: [
+          { ...savedYogurt, id: 'variant-1', protein },
+          {
+            ...savedYogurt,
+            id: 'cup',
+            serving_unit: 'cup',
+            serving_size: 1,
+            calories: 95,
+          },
+        ],
+        isLoading: false,
+        isError: false,
+      });
+      const screen = renderScreen({
+        item: mealIngredientDraftToFoodInfo(savedYogurt),
+        pickerMode: 'meal-builder',
+        ingredientIndex: 0,
+      });
+      expect(screen.getAllByText(/100 g \(85 kcal\)/)).toHaveLength(
+        protein === 6 ? 1 : 2
+      );
+      pressActionByAccessibilityLabel(screen, navigation, 'Adjust nutrition');
+      const logged = expect.objectContaining({
+        id: 'variant-1',
+        isLoggedSnapshot: true,
+        protein: 6,
+      });
+      const cup = expect.objectContaining({ id: 'cup' });
+      expect(navigation.navigate).toHaveBeenCalledWith(
+        'FoodForm',
+        expect.objectContaining({
+          selectedUnitSelection: { kind: 'existing', variant: logged },
+          availableUnitVariants:
+            protein === 6
+              ? [logged, cup]
+              : [
+                  logged,
+                  expect.objectContaining({ id: 'variant-1', protein: 9 }),
+                  cup,
+                ],
+        })
+      );
+      fireEvent.changeText(screen.getByTestId('quantity-input'), '150');
+      fireEvent.press(screen.getByText('Add Food'));
+      expect(mockSetPendingMealIngredientSelection).toHaveBeenCalledWith({
+        ingredient: { ...savedYogurt, quantity: 150 },
+        ingredientIndex: 0,
+      });
+    }
+  );
+
+  it('uses the adjusted logged serving and fat breakdown on re-entry and save', () => {
+    const ingredient = {
+      ...loggedYogurt,
+      variant_id: 'variant-1',
+      fat: 8,
+      polyunsaturated_fat: 2,
+      monounsaturated_fat: 4,
+    };
+    const screen = renderScreen({
+      item: mealIngredientDraftToFoodInfo(ingredient),
+      pickerMode: 'meal-builder',
+      ingredientIndex: 0,
+      adjustedValues: {
+        name: 'Yogurt',
+        servingSize: '50',
+        servingUnit: 'g',
+        calories: '43',
+        protein: '3',
+        carbs: '2',
+        fat: '4',
+        polyunsaturatedFat: '1',
+        monounsaturatedFat: '2',
+      },
+    });
+    expect(screen.getByText('50 g (43 kcal)')).toBeTruthy();
+    expect(screen.getByText(/50 g per serving/)).toBeTruthy();
+    pressActionByAccessibilityLabel(screen, navigation, 'Adjust nutrition');
+    expect(navigation.navigate).toHaveBeenCalledWith(
+      'FoodForm',
+      expect.objectContaining({
+        initialValues: expect.objectContaining({
+          servingSize: '50',
+          servingUnit: 'g',
+          polyunsaturatedFat: '1',
+          monounsaturatedFat: '2',
+        }),
+        selectedUnitSelection: expect.objectContaining({
+          variant: expect.objectContaining({
+            serving_size: 50,
+            serving_unit: 'g',
+            polyunsaturated_fat: 1,
+            monounsaturated_fat: 2,
+          }),
+        }),
+      })
+    );
+    fireEvent.press(screen.getByText('Add Food'));
+    expect(mockSetPendingMealIngredientSelection).toHaveBeenCalledWith({
+      ingredient: expect.objectContaining({
+        food_entry_id: 'logged-row',
+        variant_id: 'variant-1',
+        unit: 'g',
+        serving_size: 50,
+        fat: 4,
+        polyunsaturated_fat: 1,
+        monounsaturated_fat: 2,
+      }),
+      ingredientIndex: 0,
+    });
+  });
+
+  it('keeps the logged variant when changing the amount of an equivalent serving', () => {
+    // The picker groups these into one unit. Their allergen labels differ.
+    mockUseFoodVariants.mockReturnValue({
+      variants: [
+        { ...loggedYogurt, id: 'other', allergens: ['egg'] },
+        { ...loggedYogurt, id: 'logged', allergens: ['milk'] },
+      ],
+      isLoading: false,
+      isError: false,
+    });
+    const ingredient = { ...loggedYogurt, variant_id: 'logged' };
+    const screen = renderScreen({
+      item: mealIngredientDraftToFoodInfo(ingredient),
+      pickerMode: 'meal-builder',
+      ingredientIndex: 0,
+    });
+    fireEvent.changeText(screen.getByTestId('quantity-input'), '150');
+    fireEvent.press(screen.getByText('Add Food'));
+    expect(mockSetPendingMealIngredientSelection).toHaveBeenCalledWith({
+      ingredient: expect.objectContaining({
+        variant_id: 'logged',
+        quantity: 150,
+      }),
+      ingredientIndex: 0,
+    });
+  });
+
+  it('uses a different serving when the user explicitly picks it', () => {
+    const screen = renderScreen({
+      item: mealIngredientDraftToFoodInfo({
+        ...loggedYogurt,
+        variant_id: 'logged',
+      }),
+      pickerMode: 'meal-builder',
+      ingredientIndex: 0,
+    });
+    fireEvent.press(screen.getByText('1 cup (100 kcal)'));
+    fireEvent.press(screen.getByText('Add Food'));
+    expect(mockSetPendingMealIngredientSelection).toHaveBeenCalledWith({
+      ingredient: expect.objectContaining({
+        variant_id: 'variant-1',
+        unit: 'cup',
+        calories: 100,
+      }),
+      ingredientIndex: 0,
+    });
+  });
+
+  it.each(['food-1', undefined])(
+    'returns a nutrition adjustment without restoring a deleted variant (food %s)',
+    (food_id) => {
+      const ingredient = {
+        ...loggedYogurt,
+        food_id,
+        custom_nutrients: { iodine: 3 },
+        polyunsaturated_fat: 1,
+      };
+      const screen = renderScreen({
+        item: mealIngredientDraftToFoodInfo(ingredient),
+        pickerMode: 'meal-builder',
+        ingredientIndex: 0,
+        adjustedValues: {
+          name: 'Yogurt',
+          servingSize: '100',
+          servingUnit: 'g',
+          calories: '94',
+          protein: '8',
+          carbs: '4',
+          fat: '2',
+        },
+        adjustedCustomNutrients: { iodine: 6 },
+      });
+      fireEvent.press(screen.getByText('Add Food'));
+      expect(mockSetPendingMealIngredientSelection).toHaveBeenCalledWith({
+        ingredient: expect.objectContaining({
+          ...ingredient,
+          variant_id: undefined,
+          calories: 94,
+          protein: 8,
+          custom_nutrients: { iodine: 6 },
+        }),
+        ingredientIndex: 0,
+      });
+    }
+  );
+
+  it.each(['food-1', undefined])(
+    'keeps a logged ingredient without a variant when editing its amount (food %s)',
+    (food_id) => {
+      // food-1 has a different serving in the library. The other row lost both links.
+      const ingredient = { ...loggedYogurt, food_id };
+      const screen = renderScreen({
+        item: mealIngredientDraftToFoodInfo(ingredient),
+        pickerMode: 'meal-builder',
+        ingredientIndex: 0,
+      });
+      fireEvent.changeText(screen.getByTestId('quantity-input'), '150');
+      fireEvent.press(screen.getByText('Add Food'));
+      expect(mockSetPendingMealIngredientSelection).toHaveBeenCalledWith({
+        ingredient: { ...ingredient, quantity: 150 },
+        ingredientIndex: 0,
+      });
+    }
+  );
 
   it('stores a pending ingredient and pops back for local foods in meal-builder mode', async () => {
     const screen = renderScreen({
@@ -2129,10 +2684,103 @@ describe('FoodEntryAddScreen', () => {
     expect(navigation.dispatch).not.toHaveBeenCalled();
   });
 
-  it('shows an error when a meal is selected in meal-builder mode', () => {
+  const pestoMeal = {
+    id: 'meal-pesto',
+    user_id: 'user-1',
+    name: 'Basil Pesto',
+    description: null,
+    notes: null,
+    is_public: false,
+    serving_size: 1,
+    serving_unit: 'serving',
+    total_servings: 4,
+    created_at: '',
+    updated_at: '',
+    foods: [
+      {
+        id: 'mf-1',
+        food_id: 'food-basil',
+        variant_id: 'variant-basil',
+        quantity: 100,
+        unit: 'g',
+        food_name: 'Basil',
+        brand: null,
+        serving_size: 100,
+        serving_unit: 'g',
+        calories: 400,
+        protein: 8,
+        carbs: 4,
+        fat: 40,
+      },
+    ],
+  };
+
+  it('links a meal picked in meal-builder mode as a sub-meal', () => {
     const screen = renderScreen({
-      item: baseMealItem,
+      item: mealToFoodInfo(pestoMeal),
       pickerMode: 'meal-builder',
+      returnDepth: 1,
+    });
+
+    fireEvent.changeText(screen.getByTestId('quantity-input'), '2');
+    fireEvent.press(screen.getByText('Add Meal'));
+
+    expect(mockSetPendingMealIngredientSelection).toHaveBeenCalledWith({
+      ingredient: expect.objectContaining({
+        item_type: 'meal',
+        child_meal_id: 'meal-pesto',
+        food_name: 'Basil Pesto',
+        quantity: 2,
+        unit: 'serving',
+        serving_size: 4,
+        serving_unit: 'serving',
+        calories: 400,
+      }),
+      ingredientIndex: undefined,
+    });
+    const ingredient =
+      mockSetPendingMealIngredientSelection.mock.calls[0][0].ingredient;
+    expect(ingredient.variant_id).toBeUndefined();
+    expect(ingredient.food_id).toBeUndefined();
+    expect(mockToast.show).not.toHaveBeenCalled();
+  });
+
+  it('starts a linked meal edit from the stored quantity', () => {
+    const screen = renderScreen({
+      item: mealToFoodInfo(pestoMeal),
+      pickerMode: 'meal-builder',
+      ingredientIndex: 0,
+      returnDepth: 1,
+      initialQuantity: 3,
+    });
+
+    expect(screen.getByTestId('quantity-input').props.value).toBe('3');
+  });
+
+  it('keeps the linked meal ingredient list read-only', () => {
+    const screen = renderScreen({
+      item: mealToFoodInfo(pestoMeal),
+      pickerMode: 'meal-builder',
+    });
+
+    expect(
+      screen.getByText(
+        'Added as a linked meal. Changes to it update this meal.'
+      )
+    ).toBeTruthy();
+    expect(screen.queryByLabelText('Add Food')).toBeNull();
+  });
+
+  it('rejects a meal in a recipe import picker', () => {
+    const screen = renderScreen({
+      item: mealToFoodInfo(pestoMeal),
+      pickerMode: 'meal-builder',
+      recipeImportTarget: {
+        recipeId: 'r',
+        ingredientIndex: 0,
+        quantity: 1,
+        unit: 'serving',
+      },
     });
 
     fireEvent.press(screen.getByText('Add Meal'));
@@ -2142,6 +2790,7 @@ describe('FoodEntryAddScreen', () => {
       text1: 'Meals not supported here',
       text2: 'Select a food instead of another meal.',
     });
+    expect(mockSetPendingMealIngredientSelection).not.toHaveBeenCalled();
   });
 
   it('returns a local food assignment to the meal-plan editor', async () => {
@@ -2327,6 +2976,30 @@ describe('FoodEntryAddScreen', () => {
         mealId: 'meal-1',
         name: 'Breakfast Meal',
         unit: 'g',
+      })
+    );
+    expect(mockAddMeal).not.toHaveBeenCalled();
+    expect(mockToast.show).not.toHaveBeenCalledWith(
+      expect.objectContaining({ text1: 'Meals not supported here' })
+    );
+  });
+
+  it('hands a meal back to the water container form (#2898)', () => {
+    consumePendingContainerLinkSelection();
+    const screen = renderScreen({
+      item: baseMealItem,
+      pickerMode: 'container-link',
+      returnDepth: 2,
+    });
+
+    fireEvent.press(screen.getByText('Add Meal'));
+
+    expect(consumePendingContainerLinkSelection()).toEqual(
+      expect.objectContaining({
+        kind: 'meal',
+        mealId: 'meal-1',
+        name: 'Breakfast Meal',
+        unit: 'serving',
       })
     );
     expect(mockAddMeal).not.toHaveBeenCalled();
@@ -3086,8 +3759,8 @@ describe('FoodEntryAddScreen', () => {
     });
 
     expect(screen.getByLabelText('Select Serving')).toBeTruthy();
-    expect(screen.getByText('1 portion (150 g) (180 cal)')).toBeTruthy();
-    expect(screen.getByText('100 g (120 cal)')).toBeTruthy();
+    expect(screen.getByText('1 portion (150 g) (180 kcal)')).toBeTruthy();
+    expect(screen.getByText('100 g (120 kcal)')).toBeTruthy();
   });
 
   it('keeps converted local units in the adjust flow and logs the returned variant', async () => {
@@ -3206,6 +3879,7 @@ describe('FoodEntryAddScreen', () => {
         cholesterol: '',
         vitaminA: '',
         vitaminC: '',
+        addedSugars: '',
       },
       adjustedUnitSelection: {
         kind: 'draft',
@@ -3541,7 +4215,7 @@ describe('FoodEntryAddScreen', () => {
         }
 
         const switchServing = () => {
-          fireEvent.press(view.getAllByText('100 g (400 cal)')[0]);
+          fireEvent.press(view.getAllByText('100 g (400 kcal)')[0]);
         };
 
         if (scenario === 'switch-before-submit') {
@@ -4035,6 +4709,7 @@ describe('FoodEntryAddScreen', () => {
           caffeineMg: '',
           waterMl: '',
           alcoholG: '',
+          addedSugars: '',
         },
         ...extraParams,
       });
@@ -4788,6 +5463,489 @@ describe('FoodEntryAddScreen', () => {
           })
         )
       );
+    });
+  });
+
+  describe('starting quantity setting (#3929)', () => {
+    // As the app builds one from search, recents or the library: the food's default
+    // variant is the one carried as `variantId`.
+    const food = {
+      ...baseLocalItem,
+      variantId: 'ref',
+      servingSize: 100,
+      servingUnit: 'g',
+      originalItem: {
+        id: 'food-1',
+        name: 'Greek Yogurt',
+        default_variant: { id: 'ref' },
+      },
+    };
+    const reference = {
+      id: 'ref',
+      food_id: 'food-1',
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 100,
+      protein: 15,
+      carbs: 6,
+      fat: 0,
+    };
+    const cup = {
+      id: 'cup',
+      food_id: 'food-1',
+      serving_size: 1,
+      serving_unit: 'cup',
+      calories: 240,
+      protein: 4,
+      carbs: 30,
+      fat: 8,
+    };
+    const slice = {
+      id: 'slice',
+      food_id: 'food-1',
+      serving_size: 2,
+      serving_unit: 'slice (30 g)',
+      calories: 60,
+      protein: 9,
+      carbs: 4,
+      fat: 0,
+    };
+    const useVariants = (list: unknown[]) =>
+      mockUseFoodVariants.mockReturnValue({
+        variants: list as any,
+        isLoading: false,
+        isError: false,
+      });
+    const quantity = (screen: ReturnType<typeof renderScreen>) =>
+      screen.getByTestId('quantity-input').props.value;
+    const addDisabled = (screen: ReturnType<typeof renderScreen>) =>
+      screen.UNSAFE_getByType(FooterSaveBar).props.disabled;
+
+    beforeEach(() => {
+      mockQuantityMode = 'current';
+      mockUseLastLoggedPortion.mockReturnValue({ data: null });
+    });
+    afterEach(() => {
+      mockQuantityMode = 'current';
+    });
+
+    it('starts from the serving size by default', () => {
+      useVariants([reference, slice]);
+      const screen = renderScreen({ item: food });
+      expect(quantity(screen)).toBe('100');
+      expect(addDisabled(screen)).toBe(false);
+    });
+
+    describe('blank', () => {
+      beforeEach(() => {
+        mockQuantityMode = 'blank';
+      });
+
+      it('leaves the amount empty and Add disabled until one is typed', () => {
+        useVariants([reference, slice]);
+        const screen = renderScreen({ item: food });
+        expect(quantity(screen)).toBe('');
+        expect(addDisabled(screen)).toBe(true);
+
+        fireEvent.changeText(screen.getByTestId('quantity-input'), '40');
+        expect(quantity(screen)).toBe('40');
+        expect(addDisabled(screen)).toBe(false);
+      });
+
+      it('keeps an empty amount empty on blur', () => {
+        useVariants([reference]);
+        const screen = renderScreen({ item: food });
+        fireEvent(screen.getByTestId('quantity-input'), 'blur');
+        expect(quantity(screen)).toBe('');
+        expect(addDisabled(screen)).toBe(true);
+      });
+
+      it('still raises a typed zero to the minimum on blur', () => {
+        useVariants([reference]);
+        const screen = renderScreen({ item: food });
+        fireEvent.changeText(screen.getByTestId('quantity-input'), '0');
+        fireEvent(screen.getByTestId('quantity-input'), 'blur');
+        expect(quantity(screen)).not.toBe('0');
+      });
+
+      it('keeps the amount a person typed while the units were still loading', () => {
+        useVariants([]);
+        const screen = renderScreen({ item: food });
+        fireEvent.changeText(screen.getByTestId('quantity-input'), '55');
+        useVariants([reference]);
+        screen.rerender(
+          <SafeAreaProvider initialMetrics={{ insets, frame }}>
+            <FoodEntryAddScreen
+              navigation={navigation}
+              route={{
+                key: 'FoodEntryAdd-key',
+                name: 'FoodEntryAdd',
+                params: { item: food },
+              }}
+            />
+          </SafeAreaProvider>
+        );
+        expect(quantity(screen)).toBe('55');
+      });
+
+      it('keeps an empty amount empty when a duplicate default unit is remapped', () => {
+        // The default variant repeats an earlier row (same size and unit), so the picker
+        // maps the selection onto that earlier row; there is no amount to convert.
+        useVariants([{ ...reference, id: 'dup-first' }, reference]);
+        const screen = renderScreen({ item: food });
+        expect(quantity(screen)).toBe('');
+        fireEvent(screen.getByTestId('quantity-input'), 'blur');
+        expect(quantity(screen)).toBe('');
+        expect(addDisabled(screen)).toBe(true);
+      });
+
+      it('keeps an entry being edited at its own amount', () => {
+        useVariants([reference]);
+        const screen = renderScreen({
+          item: {
+            ...food,
+            variantId: 'ref',
+            originalItem: { id: 'food-1', name: 'Greek Yogurt', quantity: 250 },
+          },
+        });
+        expect(quantity(screen)).toBe('250');
+        expect(addDisabled(screen)).toBe(false);
+      });
+
+      it('does not blank a saved meal', () => {
+        const screen = renderScreen({ item: baseMealItem });
+        expect(addDisabled(screen)).toBe(false);
+      });
+    });
+
+    describe('serving', () => {
+      beforeEach(() => {
+        mockQuantityMode = 'serving';
+      });
+
+      it('keeps a unit that was chosen on purpose (not the default variant)', () => {
+        useVariants([reference, slice]);
+        const screen = renderScreen({ item: { ...food, variantId: 'slice' } });
+        // The slice was handed in as the chosen variant: it is not replaced and
+        // its own size is not overwritten by the setting.
+        expect(quantity(screen)).toBe('2');
+      });
+
+      it('starts from the labelled serving and its size', () => {
+        useVariants([reference, slice]);
+        const screen = renderScreen({ item: food });
+        expect(quantity(screen)).toBe('2');
+      });
+
+      it('starts as usual when the food has no labelled serving', () => {
+        useVariants([reference, cup].slice(0, 1));
+        const screen = renderScreen({ item: food });
+        expect(quantity(screen)).toBe('100');
+      });
+
+      it('leaves an entry being edited alone', () => {
+        useVariants([reference, slice]);
+        const screen = renderScreen({
+          item: {
+            ...food,
+            variantId: 'ref',
+            originalItem: { id: 'food-1', name: 'Greek Yogurt', quantity: 250 },
+          },
+        });
+        expect(quantity(screen)).toBe('250');
+      });
+    });
+
+    describe('last used', () => {
+      beforeEach(() => {
+        mockQuantityMode = 'last_used';
+      });
+
+      it('reads the last amount only for a saved food being added', () => {
+        useVariants([reference, cup]);
+        renderScreen({ item: food });
+        expect(mockUseLastLoggedPortion).toHaveBeenCalledWith('food-1', true);
+      });
+
+      it('does not read it for a food being edited or for another mode', () => {
+        useVariants([reference]);
+        renderScreen({
+          item: {
+            ...food,
+            variantId: 'ref',
+            originalItem: { id: 'food-1', name: 'Greek Yogurt', quantity: 250 },
+          },
+        });
+        expect(mockUseLastLoggedPortion).toHaveBeenLastCalledWith(
+          'food-1',
+          false
+        );
+        mockQuantityMode = 'current';
+        renderScreen({ item: food });
+        expect(mockUseLastLoggedPortion).toHaveBeenLastCalledWith(
+          'food-1',
+          false
+        );
+      });
+
+      it('starts from the last amount in the unit it was logged in', () => {
+        useVariants([reference, cup]);
+        mockUseLastLoggedPortion.mockReturnValue({
+          data: { quantity: 3, unit: 'cup', variant_id: 'cup' },
+        });
+        const screen = renderScreen({ item: food });
+        expect(quantity(screen)).toBe('3');
+      });
+
+      it('starts as usual when nothing was logged before', () => {
+        useVariants([reference, cup]);
+        const screen = renderScreen({ item: food });
+        expect(quantity(screen)).toBe('100');
+      });
+
+      it('never replaces a unit the person picked while the last amount was loading', () => {
+        useVariants([reference, cup]);
+        const screen = renderScreen({ item: food });
+        // The person picks cup before the last-portion answer has arrived.
+        fireEvent.press(screen.getByText('1 cup (240 kcal)'));
+        expect(quantity(screen)).toBe('1');
+
+        mockUseLastLoggedPortion.mockReturnValue({
+          data: { quantity: 5, unit: 'g', variant_id: 'ref' },
+        });
+        screen.rerender(
+          <SafeAreaProvider initialMetrics={{ insets, frame }}>
+            <FoodEntryAddScreen
+              navigation={navigation}
+              route={{
+                key: 'FoodEntryAdd-key',
+                name: 'FoodEntryAdd',
+                params: { item: food },
+              }}
+            />
+          </SafeAreaProvider>
+        );
+        expect(quantity(screen)).toBe('1');
+      });
+
+      it('never replaces a unit chosen on the Adjust nutrition screen', () => {
+        useVariants([reference, cup]);
+        const screen = renderScreen({ item: food });
+        const adjusted = {
+          name: 'Greek Yogurt',
+          brand: 'Sparky',
+          servingSize: '1',
+          servingUnit: 'cup',
+          calories: '240',
+          protein: '4',
+          carbs: '30',
+          fat: '8',
+          fiber: '',
+          saturatedFat: '',
+          sodium: '',
+          sugars: '',
+          transFat: '',
+          potassium: '',
+          calcium: '',
+          iron: '',
+          cholesterol: '',
+          vitaminA: '',
+          vitaminC: '',
+        };
+        const params = {
+          item: food,
+          adjustedValues: adjusted,
+          adjustedUnitSelection: { kind: 'existing', variant: cup },
+        };
+        const rerender = () =>
+          screen.rerender(
+            <SafeAreaProvider initialMetrics={{ insets, frame }}>
+              <FoodEntryAddScreen
+                navigation={navigation}
+                route={{
+                  key: 'FoodEntryAdd-key',
+                  name: 'FoodEntryAdd',
+                  params,
+                }}
+              />
+            </SafeAreaProvider>
+          );
+        // Back from Adjust nutrition with cup, then the last-portion answer arrives late.
+        rerender();
+        expect(quantity(screen)).toBe('1');
+        mockUseLastLoggedPortion.mockReturnValue({
+          data: { quantity: 200, unit: 'g', variant_id: 'ref' },
+        });
+        rerender();
+        expect(quantity(screen)).toBe('1');
+      });
+
+      it('never replaces an amount the person has typed', () => {
+        useVariants([reference, cup]);
+        const screen = renderScreen({ item: food });
+        fireEvent.changeText(screen.getByTestId('quantity-input'), '7');
+        mockUseLastLoggedPortion.mockReturnValue({
+          data: { quantity: 3, unit: 'cup', variant_id: 'cup' },
+        });
+        screen.rerender(
+          <SafeAreaProvider initialMetrics={{ insets, frame }}>
+            <FoodEntryAddScreen
+              navigation={navigation}
+              route={{
+                key: 'FoodEntryAdd-key',
+                name: 'FoodEntryAdd',
+                params: { item: food },
+              }}
+            />
+          </SafeAreaProvider>
+        );
+        expect(quantity(screen)).toBe('7');
+      });
+    });
+  });
+
+  describe('a typed unit (#4161, #1940)', () => {
+    const per100g = {
+      id: 'variant-1',
+      food_id: 'food-1',
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 100,
+      protein: 2,
+      carbs: 4,
+      fat: 6,
+    };
+    const savedJar = {
+      ...per100g,
+      id: 'jar',
+      serving_size: 1,
+      serving_unit: 'Jar (500 g)',
+      calories: 500,
+      protein: 10,
+      carbs: 20,
+      fat: 30,
+    };
+    const localItem = {
+      ...baseLocalItem,
+      servingSize: 100,
+      servingUnit: 'g',
+    };
+
+    beforeEach(() => {
+      mockTypedUnit = 'Jar';
+      mockUseFoodVariants.mockReturnValue({
+        variants: [per100g],
+        isLoading: false,
+        isError: false,
+        refetch: jest.fn(),
+      });
+      mockCreateVariant.mockResolvedValue(savedJar);
+    });
+
+    const addJar = async (screen: ReturnType<typeof renderScreen>) => {
+      fireEvent.press(screen.getByText('Use "Jar"'));
+      expect(screen.getByText('How much is 1 Jar?')).toBeTruthy();
+      fireEvent.changeText(screen.getByLabelText('Portion amount'), '500');
+      await act(async () => {
+        fireEvent.press(screen.getByText('Save'));
+      });
+      expect(screen.queryByText('How much is 1 Jar?')).toBeNull();
+    };
+    const pressAdd = async (screen: ReturnType<typeof renderScreen>) => {
+      await act(async () => {
+        screen.UNSAFE_getByType(FooterSaveBar).props.onPress();
+      });
+    };
+
+    it('saves it on your own food at once and logs one of it', async () => {
+      const screen = renderScreen({ item: localItem });
+      await addJar(screen);
+
+      expect(mockCreateVariant).toHaveBeenCalledWith(
+        expect.objectContaining({
+          food_id: 'food-1',
+          serving_size: 1,
+          serving_unit: 'Jar (500 g)',
+          calories: 500,
+        })
+      );
+      await pressAdd(screen);
+      expect(mockAddEntry).toHaveBeenCalledWith(
+        expect.objectContaining({
+          createEntryPayload: expect.objectContaining({
+            variant_id: 'jar',
+            unit: 'Jar (500 g)',
+            quantity: 1,
+          }),
+        })
+      );
+    });
+
+    it('saves it with a provider food only when the food is logged', async () => {
+      const screen = renderScreen({
+        item: {
+          ...baseExternalItem,
+          servingSize: 100,
+          servingUnit: 'g',
+          calories: 100,
+          externalVariants: [
+            {
+              serving_size: 100,
+              serving_unit: 'g',
+              calories: 100,
+              protein: 2,
+              carbs: 4,
+              fat: 6,
+            },
+          ],
+        },
+      });
+      await addJar(screen);
+      expect(mockCreateVariant).not.toHaveBeenCalled();
+      expect(mockSaveFoodAsync).not.toHaveBeenCalled();
+
+      await pressAdd(screen);
+      expect(mockAddEntryAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          saveFoodPayload: expect.objectContaining({
+            serving_size: 100,
+            serving_unit: 'g',
+            calories: 100,
+          }),
+          saveThenCreateVariantPayload: expect.objectContaining({
+            serving_size: 1,
+            serving_unit: 'Jar (500 g)',
+            calories: 500,
+            fat: 30,
+          }),
+          createEntryPayload: expect.objectContaining({ quantity: 1 }),
+        })
+      );
+    });
+
+    it('hands the new unit to the meal builder', async () => {
+      const screen = renderScreen({
+        item: localItem,
+        pickerMode: 'meal-builder',
+      });
+      await addJar(screen);
+      await pressAdd(screen);
+      expect(mockSetPendingMealIngredientSelection).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ingredient: expect.objectContaining({
+            variant_id: 'jar',
+            unit: 'Jar (500 g)',
+            quantity: 1,
+          }),
+        })
+      );
+    });
+
+    it("offers none on someone else's food", () => {
+      const screen = renderScreen({
+        item: { ...localItem, userId: 'someone-else' },
+      });
+      expect(screen.queryByText('Use "Jar"')).toBeNull();
     });
   });
 });

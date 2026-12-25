@@ -1,6 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { format } from 'date-fns';
 import CopyFoodEntryDialog from '@/pages/Diary/CopyFoodEntryDialog';
 import { addDays, todayInZone } from '@workspace/shared';
 
@@ -8,40 +7,361 @@ jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
 );
 
+let mockTimezone = 'UTC';
+
 jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => ({
-    timezone: 'UTC',
+    timezone: mockTimezone,
     loggingLevel: 'ERROR',
-    formatDateInUserTimezone: (date: Date, fmt: string) => format(date, fmt),
   }),
 }));
 
+let mockMealName = 'lunch';
+let mockHideBreakfast = false;
 jest.mock('@/hooks/Diary/useMealTypes', () => ({
   useMealTypes: () => ({
     data: [
-      { id: 'b', name: 'breakfast', default_time: '00:00' },
-      { id: 'l', name: 'lunch', default_time: null },
+      {
+        id: 'b',
+        name: 'breakfast',
+        user_id: null,
+        default_time: '00:00',
+        is_visible: !mockHideBreakfast,
+      },
+      { id: 'l', name: mockMealName, user_id: 'owner', default_time: '12:00' },
+      { id: 'custom', name: 'all', default_time: null },
     ],
   }),
 }));
 
-const renderDialog = (foodName?: string) => {
+const openDialog = (foodName?: string) => {
   const onCopy = jest.fn();
-  render(
+  const dialog = () => (
     <CopyFoodEntryDialog
       isOpen
       onClose={jest.fn()}
       onCopy={onCopy}
-      sourceMealType="lunch"
+      sourceMealTypeId="l"
       foodName={foodName}
     />
   );
-  return onCopy;
+  const { rerender } = render(dialog());
+  return {
+    onCopy,
+    loadTimezone: (timezone: string) => {
+      mockTimezone = timezone;
+      rerender(dialog());
+    },
+  };
 };
 
 describe('CopyFoodEntryDialog', () => {
+  afterEach(() => {
+    mockTimezone = 'UTC';
+    jest.useRealTimers();
+    mockMealName = 'lunch';
+    mockHideBreakfast = false;
+  });
+
+  it.each([
+    [
+      'America/Los_Angeles',
+      '2027-01-01T05:30:00Z',
+      'December 31st, 2026',
+      '2026-12-31',
+    ],
+    [
+      'Pacific/Kiritimati',
+      '2026-12-31T14:30:00Z',
+      'January 1st, 2027',
+      '2027-01-01',
+    ],
+  ])('opens on the day it submits in %s', (zone, instant, label, day) => {
+    jest.useFakeTimers().setSystemTime(new Date(instant));
+    mockTimezone = zone;
+    const { onCopy } = openDialog();
+    expect(screen.getByText(label)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(onCopy).toHaveBeenCalledWith(day, 'l', null, null);
+  });
+
+  it('submits the displayed default if midnight passes without a render', () => {
+    jest.useFakeTimers().setSystemTime(new Date('2027-01-01T23:59:00Z'));
+    const { onCopy } = openDialog();
+
+    jest.setSystemTime(new Date('2027-01-02T00:01:00Z'));
+    expect(screen.getByText('January 1st, 2027')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(onCopy).toHaveBeenCalledWith('2027-01-01', 'l', null, null);
+  });
+
+  it.each([
+    ['Today', '2027-01-02', null],
+    ['Tomorrow', '2027-01-03', null],
+    ['Now', '2027-01-02', '00:01'],
+  ])('resolves %s at submit time across midnight', (shortcut, day, time) => {
+    jest.useFakeTimers().setSystemTime(new Date('2027-01-01T23:59:00Z'));
+    const { onCopy } = openDialog('Coffee');
+    fireEvent.click(screen.getByRole('button', { name: shortcut }));
+
+    jest.setSystemTime(new Date('2027-01-02T00:01:00Z'));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(onCopy).toHaveBeenCalledWith(day, 'l', shortcut.toLowerCase(), time);
+  });
+
+  it.each([
+    ['default', 'December 31st, 2026', '2026-12-31', null],
+    ['Today', 'December 31st, 2026', '2026-12-31', null],
+    ['Tomorrow', 'January 1st, 2027', '2027-01-01', null],
+    ['Now', 'December 31st, 2026', '2026-12-31', '23:00'],
+  ])(
+    'updates the displayed and submitted day for %s when preferences arrive',
+    (choice, label, day, time) => {
+      jest.useFakeTimers().setSystemTime(new Date('2027-01-01T07:00:00Z'));
+      const shortcut = choice === 'default' ? null : choice;
+      const { onCopy, loadTimezone } = openDialog(
+        choice === 'Now' ? 'Coffee' : undefined
+      );
+      if (shortcut)
+        fireEvent.click(screen.getByRole('button', { name: shortcut }));
+      expect(
+        screen.getByText(
+          shortcut === 'Tomorrow' ? 'January 2nd, 2027' : 'January 1st, 2027'
+        )
+      ).toBeVisible();
+      loadTimezone('America/Los_Angeles');
+      expect(screen.getByText(label)).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+      expect(onCopy).toHaveBeenCalledWith(
+        day,
+        'l',
+        shortcut?.toLowerCase() ?? null,
+        time
+      );
+    }
+  );
+
+  it('updates the open calendar across New Year and keeps a cleared selection empty', () => {
+    jest.useFakeTimers().setSystemTime(new Date('2027-01-01T07:00:00Z'));
+    const { loadTimezone } = openDialog();
+    fireEvent.click(screen.getByText('January 1st, 2027'));
+    expect(screen.getByRole('grid', { name: 'January 2027' })).toBeVisible();
+    loadTimezone('America/Los_Angeles');
+    expect(screen.getByRole('grid', { name: 'December 2026' })).toBeVisible();
+    fireEvent.click(
+      within(screen.getByRole('grid')).getByRole('button', {
+        name: /December 31st/,
+      })
+    );
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeDisabled();
+  });
+
+  it('preserves an explicit calendar day when the diary timezone loads', () => {
+    jest.useFakeTimers().setSystemTime(new Date('2027-01-01T07:00:00Z'));
+    const { onCopy, loadTimezone } = openDialog();
+    fireEvent.click(screen.getByText('January 1st, 2027'));
+    fireEvent.click(screen.getByRole('button', { name: /January 2nd/ }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    loadTimezone('America/Los_Angeles');
+    expect(screen.getByText('January 2nd, 2027')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(onCopy).toHaveBeenCalledWith('2027-01-02', 'l', null, null);
+  });
+
+  it('resets a previously chosen destination when the whole-day dialog reopens', () => {
+    jest.useFakeTimers().setSystemTime(new Date('2027-01-01T05:30:00Z'));
+    mockTimezone = 'America/Los_Angeles';
+    const onCopy = jest.fn();
+    const dialog = (open: boolean) => (
+      <CopyFoodEntryDialog
+        isOpen={open}
+        onClose={jest.fn()}
+        onCopy={onCopy}
+        wholeDay
+      />
+    );
+    const view = render(dialog(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Tomorrow' }));
+    view.rerender(dialog(false));
+    view.rerender(dialog(true));
+    expect(screen.getByText('December 31st, 2026')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(onCopy).toHaveBeenCalledWith('2026-12-31', '', null, null);
+  });
+
+  it('distinguishes a custom name matching the translated default and copies by ID', () => {
+    jest.useFakeTimers().setSystemTime(new Date('2027-01-01T09:00:00Z'));
+    mockMealName = 'Breakfast';
+    const { onCopy } = openDialog('Coffee');
+    expect(
+      screen.getByRole('radio', { name: 'Breakfast (Custom)' })
+    ).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Today' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(onCopy).toHaveBeenCalledWith(todayInZone('UTC'), 'l', 'today', null);
+    fireEvent.click(screen.getByRole('button', { name: 'Now' }));
+    expect(
+      screen.getByRole('radio', { name: 'Breakfast (Default)' })
+    ).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('ignores hidden categories when labeling and selecting a destination for Now', () => {
+    mockHideBreakfast = true;
+    mockMealName = 'Breakfast';
+    const { onCopy } = openDialog('Coffee');
+    fireEvent.click(screen.getByRole('button', { name: 'Now' }));
+    expect(screen.getByRole('radio', { name: /^Breakfast$/ })).toHaveAttribute(
+      'aria-checked',
+      'true'
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(onCopy).toHaveBeenCalledWith(
+      todayInZone('UTC'),
+      'l',
+      'now',
+      expect.stringMatching(/^\d\d:\d\d$/)
+    );
+  });
+
+  it('blocks copying a meal onto itself while allowing another date or a single food', () => {
+    const onCopy = jest.fn();
+    const props = {
+      isOpen: true,
+      onCopy,
+      onClose: jest.fn(),
+      sourceDate: todayInZone('UTC'),
+      sourceMealTypeId: 'l',
+    };
+    const view = render(<CopyFoodEntryDialog {...props} />);
+    const copy = screen.getByRole('button', { name: 'Copy' });
+    fireEvent.click(screen.getByRole('button', { name: 'Today' }));
+    expect(copy).toBeDisabled();
+    fireEvent.click(copy);
+    expect(onCopy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Tomorrow' }));
+    expect(copy).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Today' }));
+    expect(copy).toBeDisabled();
+    view.rerender(<CopyFoodEntryDialog {...props} foodName="Coffee" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(onCopy).toHaveBeenCalledWith(props.sourceDate, 'l', 'today', null);
+  });
+
+  it('keeps the same destination ID after a category rename', () => {
+    const onCopy = jest.fn();
+    for (const name of ['Post workout', 'Post Workout']) {
+      mockMealName = name;
+      const view = render(
+        <CopyFoodEntryDialog
+          isOpen
+          onClose={jest.fn()}
+          onCopy={onCopy}
+          sourceMealTypeId="l"
+          sourceDate={todayInZone('UTC')}
+        />
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Tomorrow' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+      view.unmount();
+    }
+    mockMealName = 'lunch';
+    expect(onCopy).toHaveBeenCalledTimes(2);
+    expect(onCopy.mock.calls.map(([, target]) => target)).toEqual(['l', 'l']);
+  });
+
+  it('distinguishes a meal named all from a whole day', () => {
+    const onCopy = jest.fn();
+    const props = {
+      isOpen: true,
+      onClose: jest.fn(),
+      onCopy,
+      sourceDate: todayInZone('UTC'),
+    };
+    const view = render(
+      <CopyFoodEntryDialog {...props} sourceMealTypeId="custom" />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Today' }));
+    expect(
+      screen.getByRole('radiogroup', { name: 'Meal Type' })
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeDisabled();
+    view.rerender(
+      <CopyFoodEntryDialog
+        {...props}
+        sourceMealTypeId="custom"
+        foodName="Coffee"
+      />
+    );
+    expect(
+      screen.getByRole('radiogroup', { name: 'Meal Type' })
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(onCopy).toHaveBeenCalledWith(
+      props.sourceDate,
+      'custom',
+      'today',
+      null
+    );
+    view.rerender(<CopyFoodEntryDialog {...props} wholeDay />);
+    expect(screen.queryByRole('radiogroup', { name: 'Meal Type' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Tomorrow' }));
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeEnabled();
+  });
+
+  it('keeps the switch available across dates and resets the shortcut separately', () => {
+    const change = jest.fn();
+    const reset = jest.fn();
+    render(
+      <CopyFoodEntryDialog
+        isOpen
+        onClose={jest.fn()}
+        onCopy={jest.fn()}
+        sourceMealTypeId="l"
+        copyTimeChoice={{ enabled: false, change }}
+        shortcut={{ enabled: true, skipPrompt: true, change: reset }}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Today' }));
+    fireEvent.click(
+      screen.getByRole('switch', {
+        name: 'Set eaten time to the current time of day',
+      })
+    );
+    expect(change).toHaveBeenCalledWith(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Tomorrow' }));
+    expect(screen.getByRole('switch')).toBeEnabled();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(screen.getByText('Ask again when copying from yesterday'));
+    expect(reset).toHaveBeenCalledWith(true, false);
+    expect(change).toHaveBeenCalledTimes(1);
+  });
+
+  it('blocks a meal copy during a preference error without blocking a whole day', () => {
+    const retry = jest.fn();
+    const onCopy = jest.fn();
+    const props = {
+      isOpen: true,
+      onClose: jest.fn(),
+      onCopy,
+      copyTimeChoice: { enabled: false, change: jest.fn(), retry },
+    };
+    const view = render(
+      <CopyFoodEntryDialog {...props} sourceMealTypeId="l" />
+    );
+    const copy = screen.getByRole('button', { name: 'Copy' });
+    expect(copy).toBeDisabled();
+    fireEvent.click(screen.getByText('Retry'));
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(onCopy).not.toHaveBeenCalled();
+    view.rerender(<CopyFoodEntryDialog {...props} wholeDay />);
+    expect(screen.queryByText('Retry')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeEnabled();
+  });
+
   it('offers Now only when copying a single food', () => {
-    renderDialog();
+    openDialog();
     expect(screen.queryByRole('button', { name: 'Now' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Today' })).toBeInTheDocument();
     expect(
@@ -50,32 +370,33 @@ describe('CopyFoodEntryDialog', () => {
   });
 
   it('copies a food to now in the meal for the current time', () => {
-    const onCopy = renderDialog('Coffee');
+    jest.useFakeTimers().setSystemTime(new Date('2027-01-01T09:00:00Z'));
+    const { onCopy } = openDialog('Coffee');
     fireEvent.click(screen.getByRole('button', { name: 'Now' }));
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
     expect(onCopy).toHaveBeenCalledWith(
       todayInZone('UTC'),
-      'breakfast',
+      'b',
       'now',
       expect.stringMatching(/^\d\d:\d\d$/)
     );
   });
 
   it('copies to tomorrow and keeps the meal type', () => {
-    const onCopy = renderDialog('Coffee');
+    const { onCopy } = openDialog('Coffee');
     fireEvent.click(screen.getByRole('button', { name: 'Tomorrow' }));
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
     expect(onCopy).toHaveBeenCalledWith(
       addDays(todayInZone('UTC'), 1),
-      'lunch',
+      'l',
       'tomorrow',
       null
     );
   });
 
   it('picks the target meal with one click', () => {
-    const onCopy = renderDialog('Coffee');
-    expect(screen.getByRole('radio', { name: 'Lunch' })).toHaveAttribute(
+    const { onCopy } = openDialog('Coffee');
+    expect(screen.getByRole('radio', { name: 'lunch' })).toHaveAttribute(
       'aria-checked',
       'true'
     );
@@ -84,19 +405,19 @@ describe('CopyFoodEntryDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
     expect(onCopy).toHaveBeenCalledWith(
       expect.any(String),
-      'breakfast',
+      'b',
       'tomorrow',
       null
     );
   });
 
   it('moves the meal with the arrow keys from a single tab stop', () => {
-    renderDialog('Coffee');
-    const lunch = screen.getByRole('radio', { name: 'Lunch' });
+    openDialog('Coffee');
+    const lunch = screen.getByRole('radio', { name: 'lunch' });
     const breakfast = screen.getByRole('radio', { name: 'Breakfast' });
     expect(lunch).toHaveAttribute('tabindex', '0');
     expect(breakfast).toHaveAttribute('tabindex', '-1');
-    fireEvent.keyDown(lunch, { key: 'ArrowRight' });
+    fireEvent.keyDown(lunch, { key: 'ArrowLeft' });
     expect(breakfast).toHaveAttribute('aria-checked', 'true');
     expect(breakfast).toHaveFocus();
   });

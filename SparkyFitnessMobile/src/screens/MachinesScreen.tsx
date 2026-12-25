@@ -2,14 +2,21 @@ import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FlatList, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { gymMachineTitle, type GymMachineResponse } from '@workspace/shared';
+import {
+  gymMachineTitle,
+  machineStackSpan,
+  type GymMachineResponse,
+} from '@workspace/shared';
 
+import FoodThumbnail from '../components/FoodThumbnail';
 import LibrarySearchBar from '../components/LibrarySearchBar';
+import { useFoodImageSourceContext } from '../components/FoodImageSourceProvider';
 import StatusView from '../components/StatusView';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useGymMachines } from '../hooks/useGymMachines';
 import { useNavigationActionGuard } from '../hooks/useNavigationActionGuard';
+import { formatLocalizedNumber } from '../localization';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type Props = RootStackScreenProps<'Machines'>;
@@ -32,6 +39,7 @@ const MachinesScreen: React.FC<Props> = ({ navigation }) => {
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const { machines, isLoading, isError, refetch } = useGymMachines();
+  const getImageSource = useFoodImageSourceContext();
   const [searchText, setSearchText] = useState('');
   // One form push at a time, even on a double tap during the transition.
   const { runNavigationAction } = useNavigationActionGuard(navigation);
@@ -66,28 +74,58 @@ const MachinesScreen: React.FC<Props> = ({ navigation }) => {
   }) => {
     const title = gymMachineTitle(item);
     const subtitle = [item.brand, item.notes].filter(Boolean).join(' · ');
+    // The weight stack's span (#3990), so machines still missing one show.
+    const span = machineStackSpan(item.weight_stack);
+    const formatWeight = (value: number) =>
+      formatLocalizedNumber(value, { maximumFractionDigits: 3 });
     return (
       <TouchableOpacity
-        className={`px-4 py-3 ${index < filtered.length - 1 ? 'border-b border-border-subtle' : ''}`}
+        className={`px-4 py-3 flex-row items-center gap-3 ${index < filtered.length - 1 ? 'border-b border-border-subtle' : ''}`}
         activeOpacity={0.7}
         accessibilityRole="button"
         accessibilityLabel={title}
         onPress={() => openForm(item.id)}
       >
-        <Text
-          className="text-text-primary text-base font-medium"
-          numberOfLines={1}
-        >
-          {title}
-        </Text>
-        {subtitle ? (
+        <FoodThumbnail
+          image={item.image_url}
+          getImageSource={getImageSource}
+          size={44}
+          showFallback={false}
+          testID={`machine-photo-${item.id}`}
+        />
+        <View className="min-w-0 flex-1">
           <Text
-            className="text-sm mt-0.5 text-text-secondary"
-            numberOfLines={2}
+            className="text-text-primary text-base font-medium"
+            numberOfLines={1}
           >
-            {subtitle}
+            {title}
           </Text>
-        ) : null}
+          {subtitle ? (
+            <Text
+              className="text-sm mt-0.5 text-text-secondary"
+              numberOfLines={2}
+            >
+              {subtitle}
+            </Text>
+          ) : null}
+          {span ? (
+            <Text
+              className="text-sm mt-0.5 text-text-secondary"
+              numberOfLines={1}
+              testID={`machine-stack-${item.id}`}
+            >
+              {t('machines.stack.span', {
+                defaultValue: 'Stack {{lightest}}–{{heaviest}} {{unit}}',
+                lightest: formatWeight(span.lightest),
+                heaviest: formatWeight(span.heaviest),
+                unit:
+                  span.unit === 'kg'
+                    ? t('plates.unitKg', { defaultValue: 'kg' })
+                    : t('plates.unitLb', { defaultValue: 'lb' }),
+              })}
+            </Text>
+          ) : null}
+        </View>
       </TouchableOpacity>
     );
   };

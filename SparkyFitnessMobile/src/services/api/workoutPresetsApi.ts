@@ -200,7 +200,9 @@ const usesRangeProgression = (
   exercises: readonly WorkoutPresetExercisePayload[] | undefined
 ): boolean =>
   (exercises ?? []).some(
-    (e) => e.progression_mode === 'double' || e.progression_mode === 'triple'
+    (e) =>
+      e.progression_mode === 'double_progression' ||
+      e.progression_mode === 'triple'
   );
 
 /**
@@ -215,7 +217,8 @@ function withoutRangeProgression<
   return {
     ...body,
     exercises: body.exercises?.map((e) =>
-      e.progression_mode === 'double' || e.progression_mode === 'triple'
+      e.progression_mode === 'double_progression' ||
+      e.progression_mode === 'triple'
         ? { ...e, progression_mode: 'fixed', increment_type: 'weight' }
         : e
     ),

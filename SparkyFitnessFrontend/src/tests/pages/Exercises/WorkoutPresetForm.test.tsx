@@ -40,6 +40,8 @@ const machine: GymMachineListResponse[number] = {
   label: null,
   brand: null,
   notes: null,
+  image_url: null,
+  weight_stack: null,
   preset_count: 1,
   created_at: '2026-12-01T00:00:00.000Z',
   updated_at: '2026-12-01T00:00:00.000Z',

@@ -1,3 +1,6 @@
+import { getMealTypeLabels } from '@/utils/mealTypeLabels';
+import { YesterdayChoiceDialog } from './CopyYesterdayButton';
+import { useCopyTime } from '@/hooks/Diary/useCopyTime';
 import { useState, useEffect, useMemo } from 'react';
 import { useOnChange } from '@/hooks/useOnChange';
 import { useTranslation } from 'react-i18next';
@@ -15,13 +18,18 @@ import CaffeineCard from './CaffeineCard';
 import DayNoteCard from './DayNoteCard';
 import BloodAlcoholCard from './BloodAlcoholCard';
 import EnergyBalanceCard from './EnergyBalanceCard';
+import RoutinesCard from './RoutinesCard';
+import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
+import { useRoutinesForDay } from '@/hooks/CheckIn/useRoutines';
 import DailyScoresCard from './DailyScoresCard';
+import WeightWidgetCard from './WeightWidgetCard';
 import { hasVisibleScores } from './dailyScoresVisibility';
 import { useDailyScores } from '@/hooks/Reports/useReports';
 import ChallengeStandingsCard from './ChallengeStandingsCard';
 import MealCard from './MealCard';
 import DiaryTimeline from './DiaryTimeline';
 import ExerciseCard from './ExerciseCard';
+import DailyCompletenessBar from './DailyCompletenessBar';
 import DiaryWidgetGrid, { type DiaryWidget } from './DiaryWidgetGrid';
 import { mealWidgetKey, TIMELINE_WIDGET_KEY } from '@/utils/dashboardLayout';
 import {
@@ -40,11 +48,12 @@ import {
   Coffee,
   NotebookPen,
   Wine,
+  Scale,
   UtensilsCrossed,
   Dumbbell,
   HeartPulse,
-  Scale,
   Trophy,
+  ListChecks,
 } from 'lucide-react';
 import { DailyHealthMetricsCard } from '@/components/Health/DailyHealthMetricsCard';
 import { useDailyHealthMetrics } from '@/hooks/useGenericHealth';
@@ -68,7 +77,6 @@ import {
   type DiaryItem,
 } from '@/hooks/Diary/useDiaryItemActions';
 import { useFamilyCopyTargets } from '@/hooks/Diary/useFamilyCopyTargets';
-import { ListChecks } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import EditMealFoodEntryDialog from './EditMealFoodEntryDialog';
 import CopyFamilyEntryDialog from '@/pages/Diary/CopyFamilyEntryDialog';
@@ -178,6 +186,10 @@ const Diary = () => {
   };
 
   const currentUserId = activeUserId;
+  // A toast can outlive the meal card for the day that was copied.
+  const [editingCopyFor, setEditingCopyFor] = useState<string | null>(null);
+  const copyTimeChoice = useCopyTime(activeUserId);
+  const dateCopyChoice = useCopyTime(activeUserId, 'date');
   const { data: customNutrients, isLoading: customNutrientsLoading } =
     useCustomNutrients();
   const { data: availableMealTypes, isLoading: mealTypesLoading } =
@@ -216,7 +228,11 @@ const Diary = () => {
 
   const { mutateAsync: createFoodEntry } = useCreateFoodEntryMutation();
   const { mutateAsync: removeFoodEntry } = useDeleteFoodEntryMutation();
-  const { mutateAsync: copyFoodEntries } = useCopyFoodEntriesMutation();
+  const {
+    mutate: copyFoodEntries,
+    dialog: retryDialog,
+    isPending: copying,
+  } = useCopyFoodEntriesMutation();
   const { mutate: copySingleFoodEntry } = useCopySingleFoodEntryMutation();
   const [copyingEntry, setCopyingEntry] = useState<FoodEntry | null>(null);
   // An action on the rows picked in select mode, while its dialog is open.
@@ -339,9 +355,7 @@ const Diary = () => {
     time: string | null
   ) => {
     const entry = copyingEntry;
-    const mealType = availableMealTypes?.find(
-      (mt) => mt.name.toLowerCase() === targetMealType.toLowerCase()
-    );
+    const mealType = availableMealTypes?.find((mt) => mt.id === targetMealType);
     if (!entry || !mealType || !currentUserId) return;
     copySingleFoodEntry({
       ...buildFoodEntryCopyPayload(
@@ -366,7 +380,7 @@ const Diary = () => {
 
   const handleCopyOrMoveSelected = (
     targetDate: string,
-    targetMealType: string,
+    targetMealTypeId: string,
     _quickTarget: CopyQuickTarget | null,
     time: string | null
   ) => {
@@ -377,9 +391,9 @@ const Diary = () => {
       time,
       // "Same meal" keeps each row in the meal it was logged in.
       mealTypeIdFor: (item: DiaryItem) =>
-        targetMealType === KEEP_SOURCE_MEAL
+        targetMealTypeId === KEEP_SOURCE_MEAL
           ? ownMealTypeId(item)
-          : mealTypeIdByName(targetMealType),
+          : targetMealTypeId,
     };
     const done = () => selection.endFor(items);
     if (kind === 'move') itemActions.move(items, target, done);
@@ -392,29 +406,24 @@ const Diary = () => {
     debug(loggingLevel, 'Opening family copy dialog for meal type:', mealType);
   };
 
-  const handleCopyFoodEntries = async (
+  const handleCopyFoodEntries = (
     targetDate: string,
     targetMealType: string
   ) => {
-    debug(loggingLevel, 'Attempting to copy food entries.', {
-      selectedDate,
-      copySourceMealType,
-      targetDate,
-      targetMealType,
-    });
-    try {
-      await copyFoodEntries({
+    copyFoodEntries(
+      {
         sourceDate: selectedDate,
         sourceMealType: copySourceMealType,
+        ...(dateCopyChoice.enabled && { useCurrentTime: true }),
         targetDate,
         targetMealType,
-      });
-      info(loggingLevel, 'Food entries copied successfully.');
-    } catch (err) {
-      error(loggingLevel, 'Error copying food entries:', err);
-    } finally {
-      setIsCopyDialogOpen(false);
-    }
+      },
+      {
+        onSuccess: (result) => {
+          if (result) setIsCopyDialogOpen(false);
+        },
+      }
+    );
   };
 
   const handleFoodSelect = async (item: Food | MealType, mealType: string) => {
@@ -596,6 +605,14 @@ const Diary = () => {
   // Challenge standings: owner-only, and only read while the admin switch is on.
   const { available: challengesAvailable } = useChallengesAvailable();
   const { data: challengeList } = useChallenges(challengesAvailable);
+  const { isShown } = useWebFeatures();
+  const routinesEnabled = isShown('routines');
+  const { data: routinesData } = useRoutinesForDay(
+    selectedDate,
+    routinesEnabled
+  );
+  const hasRoutines =
+    routinesEnabled && (routinesData?.routines.length ?? 0) > 0;
   const myChallenges = useMemo(
     () =>
       challengesAvailable
@@ -631,6 +648,7 @@ const Diary = () => {
             selectedDate={selectedDate}
             dayTotals={dayTotals as unknown as DayTotals}
             goals={effectiveGoals}
+            foodEntries={foodEntries}
             calorieBudget={
               summaryData?.calorieBalance
                 ? getCalorieBudget(
@@ -642,6 +660,7 @@ const Diary = () => {
             energyUnit={energyUnit}
             convertEnergy={convertEnergy}
             customNutrients={customNutrients}
+            exerciseMacroAdded={summaryData?.exerciseMacroAdded}
           />
         ),
       },
@@ -713,29 +732,32 @@ const Diary = () => {
       });
     }
 
+    const labels = getMealTypeLabels(visibleMealTypes, t);
     for (const mealTypeObj of viewMode === 'timeline' ? [] : visibleMealTypes) {
+      const name = labels.get(mealTypeObj.id) ?? mealTypeObj.name;
+      const meal = getMealData(
+        mealTypeObj,
+        availableMealTypes ?? [],
+        foodEntries,
+        foodEntryMeals ?? [],
+        effectiveGoals
+      );
       list.push({
         key: mealWidgetKey(mealTypeObj.id),
-        title: mealTypeObj.name,
+        title: name,
         icon: UtensilsCrossed,
         seamless: true,
         render: () => (
           <MealCard
+            copyTimeChoice={copyTimeChoice}
+            onEditCopyPreference={() => setEditingCopyFor(activeUserId)}
             meal={{
-              ...getMealData(
-                mealTypeObj.name,
-                foodEntries,
-                foodEntryMeals ?? [],
-                effectiveGoals
-              ),
-              selectedDate: selectedDate,
+              ...meal,
+              name,
+              selectedDate,
               defaultTime: mealTypeObj.default_time ?? null,
             }}
-            totals={getMealTotals(
-              mealTypeObj.name,
-              foodEntries,
-              foodEntryMeals ?? []
-            )}
+            totals={getMealTotals(meal.entries)}
             onFoodSelect={handleFoodSelect}
             onEditEntry={handleEditEntry}
             selectedDate={selectedDate}
@@ -744,7 +766,9 @@ const Diary = () => {
             }
             getEntryNutrition={getEntryNutrition}
             onCopyClick={handleCopyClick}
-            onCopyEntry={setCopyingEntry}
+            onCopyEntry={(entry) =>
+              setCopyingEntry({ ...entry, meal_type_id: meal.typeId })
+            }
             onCopyFamilyClick={handleCopyFamilyClick}
             onConvertToMealClick={handleConvertToMealClick}
             energyUnit={energyUnit}
@@ -788,6 +812,16 @@ const Diary = () => {
       ),
     });
 
+    // Owner only: the body data is the owner's own.
+    if (!isActingOnBehalf) {
+      list.push({
+        key: 'weight',
+        title: t('diary.weight.title', 'Weight'),
+        icon: Scale,
+        render: () => <WeightWidgetCard />,
+      });
+    }
+
     // Only for someone in a challenge, on their own account, while the admin
     // switch is on; everyone else never sees an empty tile for it.
     if (myChallenges.length > 0) {
@@ -796,6 +830,16 @@ const Diary = () => {
         title: t('challenges.widget.title', 'Challenge standings'),
         icon: Trophy,
         render: () => <ChallengeStandingsCard challenges={myChallenges} />,
+      });
+    }
+
+    // Only while the Routines feature is on and the person has routines.
+    if (hasRoutines) {
+      list.push({
+        key: 'routines',
+        title: t('routines.title', 'Routines'),
+        icon: ListChecks,
+        render: () => <RoutinesCard date={selectedDate} />,
       });
     }
 
@@ -827,6 +871,9 @@ const Diary = () => {
     summaryData?.calorieBalance,
     calorieGoalPreference,
     visibleMealTypes,
+    availableMealTypes,
+    activeUserId,
+    copyTimeChoice,
     selectedDate,
     dayTotals,
     foodEntries,
@@ -838,19 +885,25 @@ const Diary = () => {
     todaysHealthMetrics,
     loadingHealthMetrics,
     isActingOnBehalf,
-    activeUserId,
     hasWritePermission,
     viewMode,
     macroGoals,
     dayIsOver,
     myChallenges,
     showDailyScores,
+    hasRoutines,
     t,
   ]);
 
   if (loading) return <div>{t('common.loading', 'Loading...')}</div>;
   return (
     <div className="space-y-6">
+      {editingCopyFor && editingCopyFor === activeUserId && (
+        <YesterdayChoiceDialog
+          choice={copyTimeChoice}
+          onClose={() => setEditingCopyFor(null)}
+        />
+      )}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-2 border-b">
         <div className="flex items-center gap-2">
           <Tabs value={viewMode} onValueChange={handleViewModeChange}>
@@ -895,6 +948,8 @@ const Diary = () => {
           />
         </div>
       </div>
+
+      <DailyCompletenessBar date={selectedDate} />
 
       {effectiveGoals && (
         <DiaryWidgetGrid
@@ -951,14 +1006,18 @@ const Diary = () => {
         />
       )}
 
-      {/* Copy Food Entry Dialog */}
+      {retryDialog}
       {isCopyDialogOpen && (
         <CopyFoodEntryDialog
           key={isCopyDialogOpen ? 'open' : 'closed'}
           isOpen={isCopyDialogOpen}
           onClose={() => setIsCopyDialogOpen(false)}
           onCopy={handleCopyFoodEntries}
-          sourceMealType={copySourceMealType}
+          copyTimeChoice={dateCopyChoice}
+          shortcut={copyTimeChoice}
+          sourceDate={selectedDate}
+          sourceMealTypeId={copySourceMealType}
+          isPending={copying}
         />
       )}
 
@@ -967,7 +1026,11 @@ const Diary = () => {
           isOpen={true}
           onClose={() => setCopyingEntry(null)}
           onCopy={handleCopySingleFood}
-          sourceMealType={copyingEntry.meal_type}
+          sourceMealTypeId={
+            copyingEntry.meal_type_id ??
+            mealTypeIdByName(copyingEntry.meal_type) ??
+            ''
+          }
           foodName={copyingEntry.food_name ?? ''}
           timeChoice={{
             originalTime: copyingEntry.entry_time ?? null,
@@ -994,9 +1057,9 @@ const Diary = () => {
                 : null,
             count: selectionAction.items.length,
           }}
-          sourceMealType={
+          sourceMealTypeId={
             selectionAction.items.length === 1
-              ? selectionAction.items[0]!.entry.meal_type
+              ? (ownMealTypeId(selectionAction.items[0]!) ?? '')
               : KEEP_SOURCE_MEAL
           }
           keepMealOption={selectionAction.items.length > 1}

@@ -294,6 +294,25 @@ function OralCareFeatureRows() {
   );
 }
 
+/** Reminders about ongoing episodes stop while it is off and come back when it
+ * is on; symptoms logged in the cycle hub follow cycle tracking instead. */
+function SymptomsFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="symptoms"
+      icon="symptoms"
+      title={t('featureSettings.symptoms.title', {
+        defaultValue: 'Symptoms',
+      })}
+      description={t('featureSettings.symptoms.description', {
+        defaultValue:
+          'Log symptoms and episodes with their severity, triggers and what helped, and see them over time. While it is off, reminders about ongoing episodes stop and come back when you turn it on.',
+      })}
+    />
+  );
+}
+
 /** Goal alerts stop while it is off and come back when it is on; a fast that
  * is running keeps running, as it lives on the server. */
 function FastingFeatureRows() {
@@ -351,6 +370,59 @@ function AiCoachesFeatureRows() {
   );
 }
 
+/** The Library tab becomes the recipe library; the rest of Library is one tap
+ * away from it. Off by default. */
+function RecipesTabFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="recipesTab"
+      icon="food"
+      title={t('featureSettings.recipesTab.title', {
+        defaultValue: 'Recipes tab',
+      })}
+      description={t('featureSettings.recipesTab.description', {
+        defaultValue:
+          'Show your recipes in place of the Library tab. Foods, exercises and the rest of Library stay one tap away.',
+      })}
+    />
+  );
+}
+
+function RoutinesFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="routines"
+      icon="check-in"
+      title={t('featureSettings.routines.title', {
+        defaultValue: 'Routines',
+      })}
+      description={t('featureSettings.routines.description', {
+        defaultValue:
+          'Scheduled habits to tick off, such as brushing or skincare, with reminders and streaks. While it is off, routine reminders stop and come back when you turn it on.',
+      })}
+    />
+  );
+}
+
+function NutriScoreFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="nutriScore"
+      icon="food"
+      title={t('featureSettings.nutriScore.title', {
+        defaultValue: 'Nutri-Score',
+      })}
+      description={t('featureSettings.nutriScore.description', {
+        defaultValue:
+          'Show the Nutri-Score grade (A to E) on foods. It is a European label, so it is off by default.',
+      })}
+    />
+  );
+}
+
 /** One row per feature. A new registry key needs its own rows here: the
  * return type makes a missing case fail to compile. */
 function FeatureRows({ feature }: { feature: FeatureKey }): ReactElement {
@@ -367,12 +439,20 @@ function FeatureRows({ feature }: { feature: FeatureKey }): ReactElement {
       return <BloodPressureFeatureRows />;
     case 'oralCare':
       return <OralCareFeatureRows />;
+    case 'routines':
+      return <RoutinesFeatureRows />;
+    case 'symptoms':
+      return <SymptomsFeatureRows />;
     case 'fasting':
       return <FastingFeatureRows />;
     case 'mindfulness':
       return <MindfulnessFeatureRows />;
     case 'aiCoaches':
       return <AiCoachesFeatureRows />;
+    case 'recipesTab':
+      return <RecipesTabFeatureRows />;
+    case 'nutriScore':
+      return <NutriScoreFeatureRows />;
   }
 }
 

@@ -14,7 +14,6 @@ import type { DailyGoals } from '../../src/types/goals';
 import type { RootStackScreenProps } from '../../src/types/navigation';
 
 type ScreenProps = RootStackScreenProps<'MealTypeDetail'>;
-
 const mockNavigation = {
   navigate: jest.fn(),
   goBack: jest.fn(),
@@ -144,9 +143,17 @@ jest.mock('../../src/components/FoodNutritionSummary', () => {
   };
 });
 
+const mockSwipeableFoodRow = jest.fn();
+
 jest.mock('../../src/components/SwipeableFoodRow', () => {
   const { View } = require('react-native');
-  return { __esModule: true, default: () => <View testID="food-row" /> };
+  return {
+    __esModule: true,
+    default: (props: Record<string, unknown>) => {
+      mockSwipeableFoodRow(props);
+      return <View testID="food-row" />;
+    },
+  };
 });
 
 jest.mock('../../src/components/Icon', () => {
@@ -227,6 +234,10 @@ const setSummary = (
 const renderScreen = (params: ScreenProps['route']['params']) => {
   mockUseMealTypes.mockReturnValue({
     mealTypes,
+    allMealTypes: [
+      ...mealTypes,
+      { ...mealTypes[1], id: 'hidden', name: 'Brunch', is_visible: false },
+    ],
     defaultMealTypeId: 'sys-b',
   } as never);
   mockUseServerConnection.mockReturnValue({
@@ -305,6 +316,25 @@ describe('MealTypeDetailScreen', () => {
 
     expect(view.getByText('Breakfast')).toBeTruthy();
     expect(view.getAllByTestId('food-row')).toHaveLength(1);
+  });
+
+  it('includes legacy entries that uniquely match a hidden category', () => {
+    setSummary([
+      entry('1', 'hidden', 'Brunch'),
+      { id: '2', meal_type: ' brunch ' } as FoodEntry,
+      entry('3', 'gone-id', 'Brunch'),
+    ]);
+    const view = renderScreen({
+      date: '2026-01-01',
+      mealTypeId: 'hidden',
+      mealType: 'Brunch',
+    });
+
+    expect(view.getAllByTestId('food-row')).toHaveLength(2);
+    const renderedIds = mockSwipeableFoodRow.mock.calls.map(
+      ([props]) => (props.entry as FoodEntry).id
+    );
+    expect(new Set(renderedIds)).toEqual(new Set(['1', '2']));
   });
 
   it('falls back to the literal historical name for a deleted type', () => {
@@ -408,5 +438,58 @@ describe('MealTypeDetailScreen', () => {
       mealType: 'breakfast',
     });
     expect(view.getByText('/ 500')).toBeTruthy();
+  });
+
+  it('reserves thumbnail space when at least one entry in the meal has an image', () => {
+    setSummary([
+      {
+        ...entry('b1', 'sys-b', 'breakfast'),
+        food_images: ['/uploads/foods/1/a.jpg'],
+      },
+      entry('b2', 'sys-b', 'breakfast'),
+    ]);
+
+    renderScreen({
+      date: '2026-01-01',
+      mealTypeId: 'sys-b',
+      mealType: 'breakfast',
+      mealLabel: 'Breakfast',
+    });
+
+    const byId = new Map(
+      mockSwipeableFoodRow.mock.calls.map(([props]) => [
+        (props.entry as FoodEntry).id,
+        props.reserveThumbnailSpace,
+      ])
+    );
+    expect(byId.get('b1')).toBe(true);
+    expect(byId.get('b2')).toBe(true);
+  });
+
+  it('does not reserve thumbnail space when no entries in the meal have an image', () => {
+    setSummary([
+      entry('b1', 'sys-b', 'breakfast'),
+      entry('b2', 'sys-b', 'breakfast'),
+      {
+        ...entry('pw1', 'custom-pw', 'Pre-Workout'),
+        food_images: ['/uploads/foods/2/other.jpg'],
+      },
+    ]);
+
+    renderScreen({
+      date: '2026-01-01',
+      mealTypeId: 'sys-b',
+      mealType: 'breakfast',
+      mealLabel: 'Breakfast',
+    });
+
+    const byId = new Map(
+      mockSwipeableFoodRow.mock.calls.map(([props]) => [
+        (props.entry as FoodEntry).id,
+        props.reserveThumbnailSpace,
+      ])
+    );
+    expect(byId.get('b1')).toBe(false);
+    expect(byId.get('b2')).toBe(false);
   });
 });

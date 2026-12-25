@@ -40,6 +40,7 @@ const machine = {
   label: 'R04',
   brand: 'gym80',
   notes: 'Seat 4',
+  image_url: null,
   preset_count: 1,
 } as GymMachineResponse;
 
@@ -80,6 +81,25 @@ describe('MachinesScreen (#3990)', () => {
     expect(mockNavigation.navigate).toHaveBeenCalledWith('MachineForm', {
       machineId: 'machine-1',
     });
+  });
+
+  it('shows the weight stack span of a machine that has one', () => {
+    mockMachines([
+      {
+        ...machine,
+        weight_stack: {
+          unit: 'kg',
+          ranges: [{ from: 10, step: 10, to: 100 }],
+          add_ons: [5],
+        },
+      },
+      { ...machine, id: 'machine-2', name: 'Leg press', label: 'B02' },
+    ]);
+    renderScreen();
+    expect(screen.getByTestId('machine-stack-machine-1')).toHaveTextContent(
+      'Stack 10–105 kg'
+    );
+    expect(screen.queryByTestId('machine-stack-machine-2')).toBeNull();
   });
 
   it('filters by number, name, brand or settings', () => {

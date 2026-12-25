@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import type { GymMachineResponse, ShoeResponse } from '@workspace/shared';
 import { renderWithClient } from '../test-utils';
 import EquipmentManager from '@/pages/Exercises/EquipmentManager';
@@ -6,6 +6,7 @@ import { useShoes } from '@/hooks/Shoes/useShoes';
 
 jest.mock('@/hooks/Shoes/useShoes', () => ({
   useShoes: jest.fn(),
+  useGarminGear: () => ({ data: undefined }),
   useCreateShoeMutation: () => ({
     mutateAsync: jest.fn(),
     isPending: false,
@@ -19,6 +20,10 @@ jest.mock('@/hooks/Shoes/useShoes', () => ({
 }));
 
 const mockDeleteMachine = jest.fn();
+const mockCreateMachine = jest.fn();
+const mockUpdateMachine = jest.fn();
+const mockSetMachineImage = jest.fn();
+const mockDeleteMachineImage = jest.fn();
 let mockMachines: GymMachineResponse[] = [];
 
 jest.mock('@/hooks/GymMachines/useGymMachines', () => ({
@@ -28,14 +33,22 @@ jest.mock('@/hooks/GymMachines/useGymMachines', () => ({
     isError: false,
   }),
   useCreateGymMachineMutation: () => ({
-    mutateAsync: jest.fn(),
+    mutateAsync: mockCreateMachine,
     isPending: false,
   }),
   useUpdateGymMachineMutation: () => ({
-    mutateAsync: jest.fn(),
+    mutateAsync: mockUpdateMachine,
     isPending: false,
   }),
   useDeleteGymMachineMutation: () => ({ mutate: mockDeleteMachine }),
+  useSetGymMachineImageMutation: () => ({
+    mutateAsync: mockSetMachineImage,
+    isPending: false,
+  }),
+  useDeleteGymMachineImageMutation: () => ({
+    mutateAsync: mockDeleteMachineImage,
+    isPending: false,
+  }),
 }));
 
 jest.mock('@/hooks/PlateInventory/usePlateInventory', () => ({
@@ -60,6 +73,17 @@ jest.mock('@/contexts/PreferencesContext', () => ({
   }),
 }));
 
+jest.mock('@/hooks/Bikes/useBikes', () => ({
+  useBikes: () => ({ data: [], isLoading: false }),
+  useCreateBikeMutation: () => ({ mutateAsync: jest.fn(), isPending: false }),
+  useUpdateBikeMutation: () => ({
+    mutate: jest.fn(),
+    mutateAsync: jest.fn(),
+    isPending: false,
+  }),
+  useDeleteBikeMutation: () => ({ mutate: jest.fn() }),
+}));
+
 const mockUpdate = jest.fn();
 let mockCanWrite = true;
 let mockActingOnBehalf = false;
@@ -78,6 +102,7 @@ const shoe = (overrides: Partial<ShoeResponse>): ShoeResponse => ({
   brand: 'Nike',
   model: null,
   nickname: null,
+  garmin_gear_uuid: null,
   purchase_date: null,
   purchase_price: null,
   starting_distance_km: 0,
@@ -198,6 +223,8 @@ describe('Shoes page', () => {
       label: 'R04',
       brand: 'gym80',
       notes: 'Seat 4, low grip',
+      image_url: null,
+      weight_stack: null,
       preset_count: 2,
       created_at: '2026-12-01T00:00:00.000Z',
       updated_at: '2026-12-01T00:00:00.000Z',
@@ -231,6 +258,25 @@ describe('Shoes page', () => {
       renderWithClient(<EquipmentManager />);
       fireEvent.click(screen.getByRole('button', { name: 'Add machine' }));
       expect(screen.getByText(/Save a machine from your gym/)).toBeTruthy();
+    });
+
+    it('shows the weight stack span of each machine, or a dash without one', () => {
+      mockMachines = [
+        machine({
+          weight_stack: {
+            unit: 'kg',
+            ranges: [
+              { from: 4, step: 4, to: 24 },
+              { from: 29, step: 5, to: 109 },
+            ],
+            add_ons: [],
+          },
+        }),
+        machine({ id: 'machine-2', name: 'Leg press', label: 'B02' }),
+      ];
+      renderWithClient(<EquipmentManager />);
+      expect(screen.getAllByText('4–109 kg').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('Weight stack').length).toBeGreaterThan(0);
     });
 
     it('lists machines in a searchable table', () => {
@@ -275,6 +321,167 @@ describe('Shoes page', () => {
       expect(
         screen.queryAllByRole('button', { name: /open menu/i })
       ).toHaveLength(0);
+    });
+
+    describe('machine photo', () => {
+      beforeEach(() => {
+        global.URL.createObjectURL = jest.fn(() => 'blob:machine-photo');
+        global.URL.revokeObjectURL = jest.fn();
+        mockCreateMachine.mockResolvedValue({ id: 'machine-new' });
+        mockUpdateMachine.mockResolvedValue({ id: 'machine-1' });
+        mockSetMachineImage.mockResolvedValue({});
+        mockDeleteMachineImage.mockResolvedValue({});
+      });
+
+      const pickFile = () => {
+        const file = new File(['x'], 'photo.png', { type: 'image/png' });
+        fireEvent.change(
+          document.getElementById('machine-images') as HTMLInputElement,
+          { target: { files: [file] } }
+        );
+        return file;
+      };
+
+      it('uploads a picked photo once a new machine is saved', async () => {
+        renderWithClient(<EquipmentManager />);
+        fireEvent.click(screen.getByRole('button', { name: 'Add machine' }));
+        fireEvent.change(screen.getByLabelText('Name'), {
+          target: { value: 'Leg press' },
+        });
+        const file = pickFile();
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+        await waitFor(() =>
+          expect(mockSetMachineImage).toHaveBeenCalledWith({
+            id: 'machine-new',
+            file,
+          })
+        );
+        expect(mockDeleteMachineImage).not.toHaveBeenCalled();
+      });
+
+      it('saves a machine without touching its photo when none was picked', async () => {
+        renderWithClient(<EquipmentManager />);
+        fireEvent.click(screen.getByRole('button', { name: 'Add machine' }));
+        fireEvent.change(screen.getByLabelText('Name'), {
+          target: { value: 'Leg press' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+        await waitFor(() => expect(mockCreateMachine).toHaveBeenCalled());
+        expect(mockSetMachineImage).not.toHaveBeenCalled();
+        expect(mockDeleteMachineImage).not.toHaveBeenCalled();
+      });
+
+      it('saves a weight stack and previews its weights', async () => {
+        renderWithClient(<EquipmentManager />);
+        fireEvent.click(screen.getByRole('button', { name: 'Add machine' }));
+        fireEvent.change(screen.getByLabelText('Name'), {
+          target: { value: 'Lat pulldown' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Add range' }));
+        fireEvent.change(screen.getByLabelText('Range 1: From'), {
+          target: { value: '4' },
+        });
+        fireEvent.change(screen.getByLabelText('Range 1: Step'), {
+          target: { value: '4' },
+        });
+        fireEvent.change(screen.getByLabelText('Range 1: To'), {
+          target: { value: '24' },
+        });
+        fireEvent.click(
+          screen.getByRole('button', { name: 'Add add-on weight' })
+        );
+        fireEvent.change(screen.getByLabelText('Add-on weight 1'), {
+          target: { value: '2.5' },
+        });
+        expect(screen.getByTestId('machine-stack-preview').textContent).toBe(
+          '4 · 6.5 · 8 · 10.5 · 12 · 14.5 … 26.5 kg · 12 weights'
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+        await waitFor(() =>
+          expect(mockCreateMachine).toHaveBeenCalledWith(
+            expect.objectContaining({
+              name: 'Lat pulldown',
+              weight_stack: {
+                unit: 'kg',
+                ranges: [{ from: 4, step: 4, to: 24 }],
+                add_ons: [2.5],
+              },
+            })
+          )
+        );
+      });
+
+      it('blocks a range whose end its steps miss and names the ends that fit', () => {
+        renderWithClient(<EquipmentManager />);
+        fireEvent.click(screen.getByRole('button', { name: 'Add machine' }));
+        fireEvent.change(screen.getByLabelText('Name'), {
+          target: { value: 'Chest press' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Add range' }));
+        fireEvent.change(screen.getByLabelText('Range 1: From'), {
+          target: { value: '4' },
+        });
+        fireEvent.change(screen.getByLabelText('Range 1: Step'), {
+          target: { value: '4' },
+        });
+        fireEvent.change(screen.getByLabelText('Range 1: To'), {
+          target: { value: '99' },
+        });
+        expect(screen.getByRole('alert').textContent).toBe(
+          'Range 1 does not end on one of its steps. End it at 96 or 100 kg. For weights beyond that, add another range.'
+        );
+        expect(
+          (screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement)
+            .disabled
+        ).toBe(true);
+      });
+
+      it('blocks saving a weight stack with a range left half filled', () => {
+        renderWithClient(<EquipmentManager />);
+        fireEvent.click(screen.getByRole('button', { name: 'Add machine' }));
+        fireEvent.change(screen.getByLabelText('Name'), {
+          target: { value: 'Lat pulldown' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Add range' }));
+        fireEvent.change(screen.getByLabelText('Range 1: From'), {
+          target: { value: '4' },
+        });
+        expect(screen.getByRole('alert').textContent).toMatch(
+          /Fill in from, step and to/
+        );
+        expect(
+          (screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement)
+            .disabled
+        ).toBe(true);
+      });
+
+      it('shows no reorder controls for the single machine photo', () => {
+        renderWithClient(<EquipmentManager />);
+        fireEvent.click(screen.getByRole('button', { name: 'Add machine' }));
+        pickFile();
+        expect(
+          screen.getByText(
+            'One photo per machine. Remove it to choose another.'
+          )
+        ).toBeTruthy();
+        expect(screen.queryByText(/Maximum of/)).toBeNull();
+        expect(screen.queryByText(/Drag to reorder/)).toBeNull();
+        expect(screen.queryByText('Main')).toBeNull();
+        expect(screen.queryByLabelText('Move image left')).toBeNull();
+        expect(screen.queryByLabelText('Move image right')).toBeNull();
+        expect(screen.getByLabelText('Remove image')).toBeTruthy();
+      });
+
+      it('shows a saved photo in the table', () => {
+        mockMachines = [
+          machine({ image_url: '/uploads/gym_machines/machine-1/a.jpg' }),
+        ];
+        renderWithClient(<EquipmentManager />);
+        const photos = screen.getAllByAltText('Photo of Chest press');
+        expect(photos[0]?.getAttribute('src')).toBe(
+          '/uploads/gym_machines/machine-1/a.jpg'
+        );
+      });
     });
   });
 });

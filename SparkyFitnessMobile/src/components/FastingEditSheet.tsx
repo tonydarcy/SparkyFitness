@@ -1,11 +1,12 @@
 import {
   forwardRef,
-  useCallback,
   useEffect,
   useImperativeHandle,
   useMemo,
   useRef,
   useState,
+  type Dispatch,
+  type SetStateAction,
 } from 'react';
 import {
   Alert,
@@ -18,12 +19,13 @@ import {
 import { useTranslation } from 'react-i18next';
 import { BottomSheetModal, BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
-import DateTimePicker, { type DateType } from 'react-native-ui-datepicker';
+import DateTimePicker from 'react-native-ui-datepicker';
 import Toast from 'react-native-toast-message';
 
 import Icon from './Icon';
 import {
   sheetContainer,
+  SheetTapGuard,
   useSheetBackdrop,
   useSheetEdgeInsets,
 } from './ui/sheetChrome';
@@ -43,7 +45,8 @@ import FastOutcomeSection from './FastOutcomeSection';
 import { usePreferences } from '../hooks/usePreferences';
 import { formatHoursMinutes, formatDateTime } from '../utils/fasting';
 import { is12HourTimeFormat } from '../utils/entryTimeDisplay';
-import { dateTypeToDate } from './TimeSheet';
+import { dateToTimeString, dateTypeToDate } from './TimeSheet';
+import TimeWheel, { applyTimeToDate, mergeCalendarDate } from './TimeWheel';
 import { addLog } from '../services/LogService';
 import type { FastingLog } from '../types/fasting';
 
@@ -133,16 +136,6 @@ const FastingEditSheet = forwardRef<FastingEditSheetRef, FastingEditSheetProps>(
     }));
 
     const renderBackdrop = useSheetBackdrop();
-
-    const handleStartChange = useCallback(({ date }: { date: DateType }) => {
-      const js = dateTypeToDate(date);
-      if (js && !Number.isNaN(js.getTime())) setStartDate(js);
-    }, []);
-
-    const handleEndChange = useCallback(({ date }: { date: DateType }) => {
-      const js = dateTypeToDate(date);
-      if (js && !Number.isNaN(js.getTime())) setEndDate(js);
-    }, []);
 
     // The clock as state, so the future-end check follows time while the sheet
     // stays open (and the compiler cannot freeze a render-time Date.now()).
@@ -366,33 +359,31 @@ const FastingEditSheet = forwardRef<FastingEditSheetRef, FastingEditSheetProps>(
 
     const renderInlinePicker = (
       value: Date,
-      onChange: (payload: { date: DateType }) => void
+      setDate: Dispatch<SetStateAction<Date>>
     ) => (
       <View className="mt-2">
-        {/* Calendar for the date. `timePicker` keeps the time-of-day when a day
-            is tapped (otherwise the library zeroes it). */}
+        {/* Calendar for the date; preserve the selected time-of-day when tapping a day. */}
         <DateTimePicker
           mode="single"
           date={value}
-          timePicker
-          onChange={onChange}
+          onChange={({ date }) => {
+            const picked = dateTypeToDate(date);
+            if (picked && !Number.isNaN(picked.getTime())) {
+              setDate((prev) => mergeCalendarDate(prev, picked));
+            }
+          }}
           components={pickerComponents}
           styles={pickerStyles}
         />
-        {/* Dedicated time wheel below the calendar, sharing the same value. */}
+        {/* Dedicated wrapping time wheel below the calendar, sharing the same value. */}
         <View className="border-t border-border-subtle mt-1 pt-2">
           <Text className="text-xs font-semibold uppercase text-text-muted tracking-wide mb-1 px-1">
             {t('fastingEdit.time', { defaultValue: 'Time' })}
           </Text>
-          <DateTimePicker
-            mode="single"
-            date={value}
-            timePicker
-            initialView="time"
-            hideHeader
+          <TimeWheel
+            value={dateToTimeString(value)}
             use12Hours={use12Hours}
-            onChange={onChange}
-            styles={pickerStyles}
+            onChange={(hhmm) => setDate((prev) => applyTimeToDate(prev, hhmm))}
           />
         </View>
       </View>
@@ -414,91 +405,99 @@ const FastingEditSheet = forwardRef<FastingEditSheetRef, FastingEditSheetProps>(
         backgroundStyle={{ backgroundColor: surfaceBg }}
         handleIndicatorStyle={{ backgroundColor: textMuted }}
       >
-        <BottomSheetScrollView contentContainerClassName="bg-surface px-5 pb-safe-or-8">
-          <Text className="text-lg font-semibold text-text-primary text-center mb-1">
-            {isCreate
-              ? t('fastingEdit.addPastTitle', {
-                  defaultValue: 'Add a past fast',
-                })
-              : t('fastingEdit.editTitle', { defaultValue: 'Edit fast' })}
-          </Text>
-          <Text className="text-center text-text-secondary mb-4">
-            {t('fastingEdit.fasted', {
-              defaultValue: '{{duration}} fasted',
-              duration: durationLabel,
-            })}
-          </Text>
-
-          {renderRow(
-            t('fastingEdit.started', { defaultValue: 'Started' }),
-            formatDateTime(startDate, preferences?.time_format),
-            'start'
-          )}
-          {openPicker === 'start' &&
-            renderInlinePicker(startDate, handleStartChange)}
-
-          {renderRow(
-            t('fastingEdit.ended', { defaultValue: 'Ended' }),
-            formatDateTime(endDate, preferences?.time_format),
-            'end'
-          )}
-          {openPicker === 'end' && renderInlinePicker(endDate, handleEndChange)}
-
-          {showOutcome && (
-            <FastOutcomeSection
-              key={outcomeKey}
-              value={outcomeForm}
-              onChange={setOutcomeForm}
-              defaultOpen={!isCreate && !isFastOutcomeFormEmpty(outcomeForm)}
-            />
-          )}
-
-          {!isValid && (
-            <Text className="text-text-danger-subtle text-sm mt-3 text-center">
-              {t('fastingEdit.beforeEnd', {
-                defaultValue: 'Start time must be before the end time.',
-              })}
-            </Text>
-          )}
-
-          <Pressable
-            onPress={handleSave}
-            disabled={isPending || !isValid}
-            className={`flex-row items-center justify-center rounded-xl py-3.5 mt-4 bg-accent-primary ${
-              isPending || !isValid ? 'opacity-50' : ''
-            }`}
-          >
-            <Text className="text-white text-base font-semibold">
-              {isSavePending || isAddPending
-                ? t('fastingEdit.saving', { defaultValue: 'Saving...' })
-                : isCreate
-                  ? t('fastingEdit.addPastAction', {
-                      defaultValue: 'Add fast',
+        <BottomSheetScrollView contentContainerClassName="bg-surface">
+          <SheetTapGuard>
+            <View className="px-5 pb-safe-or-8">
+              <Text className="text-lg font-semibold text-text-primary text-center mb-1">
+                {isCreate
+                  ? t('fastingEdit.addPastTitle', {
+                      defaultValue: 'Add a past fast',
                     })
-                  : t('fastingEdit.saveChanges', {
-                      defaultValue: 'Save changes',
-                    })}
-            </Text>
-          </Pressable>
-
-          {!isCreate && (
-            <Pressable
-              onPress={handleDelete}
-              disabled={isPending}
-              className={`flex-row items-center justify-center rounded-xl py-3.5 mt-3 mb-2 ${
-                isPending ? 'opacity-50' : ''
-              }`}
-            >
-              <Icon name="trash" size={15} color={danger} />
-              <Text className="text-icon-danger text-base font-semibold ml-2">
-                {isDeletePending
-                  ? t('fastingEdit.deleting', { defaultValue: 'Deleting...' })
-                  : t('fastingEdit.deleteAction', {
-                      defaultValue: 'Delete fast',
-                    })}
+                  : t('fastingEdit.editTitle', { defaultValue: 'Edit fast' })}
               </Text>
-            </Pressable>
-          )}
+              <Text className="text-center text-text-secondary mb-4">
+                {t('fastingEdit.fasted', {
+                  defaultValue: '{{duration}} fasted',
+                  duration: durationLabel,
+                })}
+              </Text>
+
+              {renderRow(
+                t('fastingEdit.started', { defaultValue: 'Started' }),
+                formatDateTime(startDate, preferences?.time_format),
+                'start'
+              )}
+              {openPicker === 'start' &&
+                renderInlinePicker(startDate, setStartDate)}
+
+              {renderRow(
+                t('fastingEdit.ended', { defaultValue: 'Ended' }),
+                formatDateTime(endDate, preferences?.time_format),
+                'end'
+              )}
+              {openPicker === 'end' && renderInlinePicker(endDate, setEndDate)}
+
+              {showOutcome && (
+                <FastOutcomeSection
+                  key={outcomeKey}
+                  value={outcomeForm}
+                  onChange={setOutcomeForm}
+                  defaultOpen={
+                    !isCreate && !isFastOutcomeFormEmpty(outcomeForm)
+                  }
+                />
+              )}
+
+              {!isValid && (
+                <Text className="text-text-danger-subtle text-sm mt-3 text-center">
+                  {t('fastingEdit.beforeEnd', {
+                    defaultValue: 'Start time must be before the end time.',
+                  })}
+                </Text>
+              )}
+
+              <Pressable
+                onPress={handleSave}
+                disabled={isPending || !isValid}
+                className={`flex-row items-center justify-center rounded-xl py-3.5 mt-4 bg-accent-fill ${
+                  isPending || !isValid ? 'opacity-50' : ''
+                }`}
+              >
+                <Text className="text-white text-base font-semibold">
+                  {isSavePending || isAddPending
+                    ? t('fastingEdit.saving', { defaultValue: 'Saving...' })
+                    : isCreate
+                      ? t('fastingEdit.addPastAction', {
+                          defaultValue: 'Add fast',
+                        })
+                      : t('fastingEdit.saveChanges', {
+                          defaultValue: 'Save changes',
+                        })}
+                </Text>
+              </Pressable>
+
+              {!isCreate && (
+                <Pressable
+                  onPress={handleDelete}
+                  disabled={isPending}
+                  className={`flex-row items-center justify-center rounded-xl py-3.5 mt-3 mb-2 ${
+                    isPending ? 'opacity-50' : ''
+                  }`}
+                >
+                  <Icon name="trash" size={15} color={danger} />
+                  <Text className="text-icon-danger text-base font-semibold ml-2">
+                    {isDeletePending
+                      ? t('fastingEdit.deleting', {
+                          defaultValue: 'Deleting...',
+                        })
+                      : t('fastingEdit.deleteAction', {
+                          defaultValue: 'Delete fast',
+                        })}
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+          </SheetTapGuard>
         </BottomSheetScrollView>
       </BottomSheetModal>
     );

@@ -5,7 +5,11 @@ import reportRepository from '../models/reportRepository.js';
 import userRepository from '../models/userRepository.js';
 import preferenceRepository from '../models/preferenceRepository.js';
 import calorieRuleHistoryRepository from '../models/calorieRuleHistoryRepository.js';
-import { preferencesOnDay } from './calorieRuleHistoryService.js';
+import {
+  calorieBurnDedupModeOnDay,
+  calorieRuleChangeDays,
+  preferencesOnDay,
+} from './calorieRuleHistoryService.js';
 import bmrService from './bmrService.js';
 import { getAdaptiveActivityCalories } from './adaptiveActivityService.js';
 import {
@@ -340,7 +344,7 @@ async function calculateAdaptiveTdee(
       preferenceRepository.getUserPreferences(userId),
       calorieRuleHistoryRepository.getCalorieRuleHistory(
         userId,
-        endDateStr,
+        startDateStr,
         endDateStr
       ),
       measurementRepository.getCheckInMeasurementsByDateRange(
@@ -372,7 +376,19 @@ async function calculateAdaptiveTdee(
               userId,
               startDateStr,
               endDateStr,
-              checkInMeasurements || []
+              checkInMeasurements || [],
+              true,
+              (day) =>
+                calorieBurnDedupModeOnDay(
+                  currentPreferences,
+                  calorieRuleHistory,
+                  day
+                ),
+              calorieRuleChangeDays(
+                calorieRuleHistory,
+                startDateStr,
+                endDateStr
+              )
             )
           : undefined,
       },
@@ -458,7 +474,7 @@ async function calculateAdaptiveTdeeRange(
       preferenceRepository.getUserPreferences(userId),
       calorieRuleHistoryRepository.getCalorieRuleHistory(
         userId,
-        startDateStr,
+        fetchStartDateStr,
         endDateStr
       ),
       measurementRepository.getCheckInMeasurementsByDateRange(
@@ -491,7 +507,15 @@ async function calculateAdaptiveTdeeRange(
           userId,
           fetchStartDateStr,
           endDateStr,
-          checkInMeasurements || []
+          checkInMeasurements || [],
+          true,
+          (day) =>
+            calorieBurnDedupModeOnDay(userPreferences, calorieRuleHistory, day),
+          calorieRuleChangeDays(
+            calorieRuleHistory,
+            fetchStartDateStr,
+            endDateStr
+          )
         )
       : undefined;
 

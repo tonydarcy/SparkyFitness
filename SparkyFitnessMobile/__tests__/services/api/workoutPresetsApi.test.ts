@@ -259,7 +259,7 @@ describe('workoutPresetsApi', () => {
     };
     const exercise = {
       exercise_id: 'ex-1',
-      progression_mode: 'double' as const,
+      progression_mode: 'double_progression' as const,
       rep_goal: 12,
       rep_range_min: 8,
       increment_type: 'reps' as const,

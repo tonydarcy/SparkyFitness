@@ -74,3 +74,33 @@ export const foodDiaryNoteKeys = {
   byDate: (date: string, userId?: string) =>
     [...foodDiaryNoteKeys.all, date, userId ?? 'current'] as const,
 };
+
+export const dailyCompletenessKeys = {
+  all: ['dailyCompleteness'] as const,
+  day: (date: string) => [...dailyCompletenessKeys.all, 'day', date] as const,
+};
+
+export const journalKeys = {
+  all: ['journal'] as const,
+  lists: () => [...journalKeys.all, 'list'] as const,
+  list: (filters: {
+    startDate?: string;
+    endDate?: string;
+    category?: string;
+    search?: string;
+    tag?: string;
+    status?: string;
+    limit?: number;
+  }) =>
+    [
+      ...journalKeys.lists(),
+      filters.startDate ?? '',
+      filters.endDate ?? '',
+      filters.category ?? '',
+      filters.search ?? '',
+      filters.tag ?? '',
+      filters.status ?? '',
+    ] as const,
+  stats: (today: string) => [...journalKeys.all, 'stats', today] as const,
+  prompts: () => [...journalKeys.all, 'prompts'] as const,
+};

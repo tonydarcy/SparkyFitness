@@ -131,7 +131,8 @@ export async function exchangeCodeForTokens(
   userId: string,
   code: string,
   redirectUri: string,
-  externalUserId: string = 'google'
+  externalUserId: string = 'google',
+  providerRowId?: string
 ): Promise<{ success: true; externalUserId: string; accessToken: string }> {
   const client = await getSystemClient();
   try {
@@ -165,26 +166,53 @@ export async function exchangeCodeForTokens(
     const expiresIn = Number(expires_in) || 3600;
     const tokenExpiresAt = new Date(Date.now() + expiresIn * 1000);
 
-    await client.query(
-      `UPDATE external_data_providers
-       SET encrypted_access_token = $1, access_token_iv = $2, access_token_tag = $3,
-           encrypted_refresh_token = $4, refresh_token_iv = $5, refresh_token_tag = $6,
-           scope = $7, token_expires_at = $8, external_user_id = $9, is_active = TRUE, updated_at = NOW()
-       WHERE user_id = $10 AND provider_type = $11`,
-      [
-        encryptedAccessToken.encryptedText,
-        encryptedAccessToken.iv,
-        encryptedAccessToken.tag,
-        encryptedRefreshToken.encryptedText,
-        encryptedRefreshToken.iv,
-        encryptedRefreshToken.tag,
-        scope,
-        tokenExpiresAt,
-        externalUserId,
-        userId,
-        provider.providerType,
-      ]
-    );
+    const saved = providerRowId
+      ? await client.query(
+          `UPDATE external_data_providers
+           SET encrypted_access_token = $1, access_token_iv = $2, access_token_tag = $3,
+               encrypted_refresh_token = $4, refresh_token_iv = $5, refresh_token_tag = $6,
+               scope = $7, token_expires_at = $8, external_user_id = $9, is_active = TRUE, updated_at = NOW()
+           WHERE id = $10 AND user_id = $11 AND provider_type = $12`,
+          [
+            encryptedAccessToken.encryptedText,
+            encryptedAccessToken.iv,
+            encryptedAccessToken.tag,
+            encryptedRefreshToken.encryptedText,
+            encryptedRefreshToken.iv,
+            encryptedRefreshToken.tag,
+            scope,
+            tokenExpiresAt,
+            externalUserId,
+            providerRowId,
+            userId,
+            provider.providerType,
+          ]
+        )
+      : await client.query(
+          `UPDATE external_data_providers
+           SET encrypted_access_token = $1, access_token_iv = $2, access_token_tag = $3,
+               encrypted_refresh_token = $4, refresh_token_iv = $5, refresh_token_tag = $6,
+               scope = $7, token_expires_at = $8, external_user_id = $9, is_active = TRUE, updated_at = NOW()
+           WHERE user_id = $10 AND provider_type = $11`,
+          [
+            encryptedAccessToken.encryptedText,
+            encryptedAccessToken.iv,
+            encryptedAccessToken.tag,
+            encryptedRefreshToken.encryptedText,
+            encryptedRefreshToken.iv,
+            encryptedRefreshToken.tag,
+            scope,
+            tokenExpiresAt,
+            externalUserId,
+            userId,
+            provider.providerType,
+          ]
+        );
+    if (providerRowId && !saved.rowCount) {
+      throw new Error(
+        `${provider.label} account could not be linked: the provider changed while linking.`
+      );
+    }
     return { success: true, externalUserId, accessToken: access_token };
   } catch (error) {
     log(

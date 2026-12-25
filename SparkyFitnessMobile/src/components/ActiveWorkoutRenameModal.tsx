@@ -59,6 +59,7 @@ export default function ActiveWorkoutRenameModal({
 
   return (
     <Modal
+      supportedOrientations={['portrait', 'landscape']}
       visible={visible}
       transparent
       animationType="fade"

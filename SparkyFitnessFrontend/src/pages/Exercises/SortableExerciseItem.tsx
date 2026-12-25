@@ -48,10 +48,17 @@ import {
   AMRAP_BONUS_MULTIPLIER_MAX,
   AMRAP_BONUS_REPS_MAX,
   DEFAULT_AMRAP_BONUS_MULTIPLIER,
-  DEFAULT_DELOAD_PERCENT,
+  defaultDeloadPercentFor,
+  DEFAULT_DOUBLE_PROGRESSION_REP_RANGE,
+  DEFAULT_DOUBLE_PROGRESSION_REP_STEP,
   DELOAD_PERCENT_MAX,
   DELOAD_PERCENT_MIN,
   FAILURES_ALLOWED_MAX,
+  REP_RANGE_MIN_MAX,
+  REP_STEP_MAX,
+  boundedDoubleProgressionTop,
+  boundedRepRangeMin,
+  doubleProgressionBottom,
   gymMachineTitle,
   PresetSessionResponse,
   type ProgressionMode,
@@ -125,7 +132,6 @@ interface SortableExerciseItemProps {
   ex: SortableExerciseItemData & {
     progression_mode?: ProgressionMode | null;
     rep_goal?: number | null;
-    rep_range_min?: number | null;
     increment_type?: 'weight' | 'reps' | null;
     increment_value?: number | null;
     equipment_brand?: string | null;
@@ -134,6 +140,8 @@ interface SortableExerciseItemProps {
     deload_percent?: number | null;
     amrap_bonus_reps?: number | null;
     amrap_bonus_multiplier?: number | null;
+    rep_range_min?: number | null;
+    rep_step?: number | null;
     superset_group?: number | null;
     backup_exercise_id?: string | null;
     backup_exercise_name?: string | null;
@@ -227,6 +235,8 @@ const FAILURE_SETTING_BOUNDS = {
     max: AMRAP_BONUS_MULTIPLIER_MAX,
     integer: false,
   },
+  // Double progression: the rep step (the bottom is held under the top).
+  rep_step: { min: 1, max: REP_STEP_MAX, integer: true },
 } as const;
 
 export const SortableExerciseItem = ({
@@ -262,9 +272,6 @@ export const SortableExerciseItem = ({
   const [repGoal, setRepGoal] = useState<string>(
     ex.rep_goal != null ? String(ex.rep_goal) : ''
   );
-  const [repRangeMin, setRepRangeMin] = useState<string>(
-    ex.rep_range_min != null ? String(ex.rep_range_min) : ''
-  );
   const [incrementType, setIncrementType] = useState<'weight' | 'reps'>(
     ex.increment_type ?? 'weight'
   );
@@ -272,7 +279,10 @@ export const SortableExerciseItem = ({
   const [incrementValue, setIncrementValue] = useState<string>(() =>
     ex.increment_value == null
       ? ''
-      : ex.increment_type === 'reps' || ex.progression_mode === 'step_load'
+      : (ex.increment_type === 'reps' &&
+            ex.progression_mode !== 'double_progression' &&
+            ex.progression_mode !== 'triple') ||
+          ex.progression_mode === 'step_load'
         ? String(ex.increment_value)
         : formatKgIncrementForInput(ex.increment_value, weightUnit)
   );
@@ -294,6 +304,14 @@ export const SortableExerciseItem = ({
   const [amrapBonusMultiplier, setAmrapBonusMultiplier] = useState<string>(() =>
     optionalText(ex.amrap_bonus_multiplier)
   );
+  // Double / triple progression: empty range = 8 to 12 (the bottom always under
+  // the top), empty step = 1.
+  const [repRangeMin, setRepRangeMin] = useState<string>(() =>
+    optionalText(ex.rep_range_min)
+  );
+  const [repStep, setRepStep] = useState<string>(() =>
+    optionalText(ex.rep_step)
+  );
   const [equipmentBrand, setEquipmentBrand] = useState<string>(
     ex.equipment_brand ?? ''
   );
@@ -301,8 +319,8 @@ export const SortableExerciseItem = ({
     ex.superset_group ?? null
   );
 
-  const isRangeMode =
-    progressionMode === 'double' || progressionMode === 'triple';
+  const isDoubleProgression = progressionMode === 'double_progression';
+  const isRangeMode = isDoubleProgression || progressionMode === 'triple';
 
   const sortableId = ex.id?.toString() || `ex-${exerciseIndex}`;
 
@@ -365,29 +383,69 @@ export const SortableExerciseItem = ({
 
   const handleModeChange = (val: ProgressionMode) => {
     setProgressionMode(val);
-    // Step-load always raises reps; double and triple always add load.
-    const forcedType: 'weight' | 'reps' | null =
-      val === 'step_load'
-        ? 'reps'
-        : val === 'double' || val === 'triple'
-          ? 'weight'
-          : null;
-    if (forcedType) {
-      setIncrementType(forcedType);
-      onExerciseFieldChange?.(exerciseIndex, 'increment_type', forcedType);
+    const nextIsRange = val === 'double_progression' || val === 'triple';
+    // Step-load always raises reps; double and triple progression always end
+    // in a weight increase, so their increment is the weight step.
+    const nextType =
+      val === 'step_load' ? 'reps' : nextIsRange ? 'weight' : incrementType;
+    if (nextType !== incrementType) {
+      setIncrementType(nextType);
+      onExerciseFieldChange?.(exerciseIndex, 'increment_type', nextType);
     }
     onExerciseFieldChange?.(exerciseIndex, 'progression_mode', val);
-    commitIncrementValue(incrementValue, forcedType ?? incrementType, val);
+    if (nextIsRange) {
+      // A total rep goal (24 for 3 x 8) is no top of a per-set range: start
+      // from the default range instead. A kept per-set target becomes the
+      // top, held at 2 or more, and a kept bottom stays under it, so the
+      // preset can be saved without touching the fields.
+      if (progressionMode === 'rep_goal' || progressionMode === 'step_load') {
+        setRepGoal('');
+        onExerciseFieldChange?.(exerciseIndex, 'rep_goal', null);
+        setRepRangeMin('');
+        onExerciseFieldChange?.(exerciseIndex, 'rep_range_min', null);
+      } else {
+        const kept = parsedRepGoal();
+        const top = boundedDoubleProgressionTop(kept);
+        if (top !== kept) {
+          setRepGoal(optionalText(top));
+          onExerciseFieldChange?.(exerciseIndex, 'rep_goal', top);
+        }
+        if (repRangeMin.trim()) {
+          setRepRangeMin(optionalText(commitRepRangeMin(repRangeMin, top)));
+        }
+      }
+    }
+    commitIncrementValue(incrementValue, nextType, val);
   };
 
-  const handleRepRangeMinChange = (text: string) => {
-    setRepRangeMin(text);
-    const num = text ? parseInt(text, 10) : NaN;
-    onExerciseFieldChange?.(
-      exerciseIndex,
-      'rep_range_min',
-      isNaN(num) ? null : num
+  // Double / triple progression: the bottom stays at least one rep under the
+  // top. A bottom typed too high is held there; a top lowered under a set
+  // bottom takes the bottom with it once the field is left.
+  const parsedRepGoal = () => {
+    const num = parseInt(repGoal, 10);
+    return isNaN(num) ? null : num;
+  };
+  const commitRepRangeMin = (text: string, top: number | null) => {
+    const bounded = boundedRepRangeMin(
+      text.trim() ? parseInt(text, 10) : null,
+      top
     );
+    onExerciseFieldChange?.(exerciseIndex, 'rep_range_min', bounded);
+    return bounded;
+  };
+  // The top needs room for a range (2 or more); a bottom set above the new
+  // top goes with it.
+  const handleRepRangeTopBlur = () => {
+    if (!isRangeMode) return;
+    const typed = parsedRepGoal();
+    const top = boundedDoubleProgressionTop(typed);
+    if (top !== typed) {
+      setRepGoal(optionalText(top));
+      onExerciseFieldChange?.(exerciseIndex, 'rep_goal', top);
+    }
+    if (repRangeMin.trim()) {
+      setRepRangeMin(optionalText(commitRepRangeMin(repRangeMin, top)));
+    }
   };
 
   const handleRepGoalChange = (text: string) => {
@@ -403,7 +461,16 @@ export const SortableExerciseItem = ({
     mode: typeof progressionMode
   ) => {
     const num = text ? parseFloat(text) : NaN;
-    const isWeight = type === 'weight' && mode !== 'step_load';
+    const isRange = mode === 'double_progression' || mode === 'triple';
+    // Double and triple progression always raise the weight, whatever type is stored.
+    const isWeight = isRange || (type === 'weight' && mode !== 'step_load');
+    // A range preset saved with a rep type (by an older app or the API)
+    // stores its weight step as weight from the first edit on, or the
+    // server would read the kilograms as a whole number of reps.
+    if (isRange && type !== 'weight') {
+      setIncrementType('weight');
+      onExerciseFieldChange?.(exerciseIndex, 'increment_type', 'weight');
+    }
     onExerciseFieldChange?.(
       exerciseIndex,
       'increment_value',
@@ -753,10 +820,10 @@ export const SortableExerciseItem = ({
                       'Step-Load (Reps Only)'
                     )}
                   </option>
-                  <option value="double">
+                  <option value="double_progression">
                     {t(
                       'exercises.sortableExerciseItem.doubleProgression',
-                      'Double Progression (Rep Range)'
+                      'Double Progression'
                     )}
                   </option>
                   <option value="triple">
@@ -773,15 +840,15 @@ export const SortableExerciseItem = ({
                   </option>
                 </select>
               </div>
-              {/* Rep Goal Input: Only for rep_goal & step_load */}
+              {/* Rep Goal Input: Only for non-manual modes */}
               {progressionMode !== 'manual' && (
                 <div>
                   <Label className="text-[11px] font-semibold text-muted-foreground uppercase flex items-center gap-1 mb-1">
                     <Trophy className="h-3 w-3 text-primary" />
                     {isRangeMode
                       ? t(
-                          'exercises.sortableExerciseItem.repRangeTop',
-                          'Top of Rep Range'
+                          'exercises.sortableExerciseItem.repRange',
+                          'Rep Range / Set'
                         )
                       : progressionMode === 'fixed'
                         ? t(
@@ -793,30 +860,83 @@ export const SortableExerciseItem = ({
                             'Rep Goal (Total)'
                           )}
                   </Label>
-                  <Input
-                    type="number"
-                    className="h-8 text-xs bg-background"
-                    placeholder={isRangeMode ? 'e.g. 12' : 'e.g. 24'}
-                    value={repGoal}
-                    onChange={(e) => handleRepGoalChange(e.target.value)}
-                  />
+                  {isRangeMode ? (
+                    <div className="flex items-center gap-1">
+                      <Input
+                        type="number"
+                        min={1}
+                        max={REP_RANGE_MIN_MAX}
+                        step={1}
+                        className="h-8 text-xs bg-background"
+                        aria-label={t(
+                          'exercises.sortableExerciseItem.repRangeMin',
+                          'Bottom of the range'
+                        )}
+                        placeholder={String(
+                          doubleProgressionBottom(parsedRepGoal(), null)
+                        )}
+                        value={repRangeMin}
+                        onChange={(e) => {
+                          setRepRangeMin(e.target.value);
+                          commitRepRangeMin(e.target.value, parsedRepGoal());
+                        }}
+                        onBlur={() =>
+                          setRepRangeMin(
+                            optionalText(
+                              commitRepRangeMin(repRangeMin, parsedRepGoal())
+                            )
+                          )
+                        }
+                      />
+                      <span className="text-xs text-muted-foreground">–</span>
+                      <Input
+                        type="number"
+                        className="h-8 text-xs bg-background"
+                        aria-label={t(
+                          'exercises.sortableExerciseItem.repRangeMax',
+                          'Top of the range'
+                        )}
+                        placeholder={String(
+                          DEFAULT_DOUBLE_PROGRESSION_REP_RANGE.max
+                        )}
+                        value={repGoal}
+                        onChange={(e) => handleRepGoalChange(e.target.value)}
+                        onBlur={handleRepRangeTopBlur}
+                      />
+                    </div>
+                  ) : (
+                    <Input
+                      type="number"
+                      className="h-8 text-xs bg-background"
+                      placeholder="e.g. 24"
+                      value={repGoal}
+                      onChange={(e) => handleRepGoalChange(e.target.value)}
+                    />
+                  )}
                 </div>
               )}
 
-              {isRangeMode && (
+              {/* Rep step: double progression only */}
+              {isDoubleProgression && (
                 <div>
-                  <Label className="text-[11px] font-semibold text-muted-foreground uppercase mb-1 block">
+                  <Label
+                    htmlFor={`rep-step-${sortableId}`}
+                    className="text-[11px] font-semibold text-muted-foreground uppercase mb-1 block"
+                  >
                     {t(
-                      'exercises.sortableExerciseItem.repRangeBottom',
-                      'Bottom of Rep Range'
+                      'exercises.sortableExerciseItem.repStep',
+                      'Rep step / session'
                     )}
                   </Label>
                   <Input
+                    id={`rep-step-${sortableId}`}
                     type="number"
+                    min={1}
+                    max={REP_STEP_MAX}
+                    step={1}
                     className="h-8 text-xs bg-background"
-                    placeholder="e.g. 8"
-                    value={repRangeMin}
-                    onChange={(e) => handleRepRangeMinChange(e.target.value)}
+                    placeholder={String(DEFAULT_DOUBLE_PROGRESSION_REP_STEP)}
+                    {...failureSettingInput('rep_step', repStep, setRepStep)}
                   />
                 </div>
               )}
@@ -862,7 +982,8 @@ export const SortableExerciseItem = ({
               {progressionMode !== 'manual' && (
                 <div>
                   <Label className="text-[11px] font-semibold text-muted-foreground uppercase mb-1 block">
-                    {progressionMode === 'step_load' || incrementType === 'reps'
+                    {progressionMode === 'step_load' ||
+                    (incrementType === 'reps' && !isRangeMode)
                       ? t(
                           'exercises.sortableExerciseItem.incrementReps',
                           'Increment (Reps)'
@@ -890,10 +1011,17 @@ export const SortableExerciseItem = ({
                   <Label
                     htmlFor={`failures-allowed-${sortableId}`}
                     className="text-[11px] font-semibold text-muted-foreground uppercase mb-1 block"
-                    title={t(
-                      'exercises.sortableExerciseItem.deloadHint',
-                      'How many sessions in a row may miss the goal (holding the weight) before the next one drops by the deload percentage. 0 deloads after the first miss. Leave empty to just hold the weight.'
-                    )}
+                    title={
+                      isDoubleProgression
+                        ? t(
+                            'exercises.sortableExerciseItem.deloadHintDouble',
+                            'Misses in a row before a deload (0 = after the first miss, empty = just hold the weight). Missed: a set below the bottom, or no more reps than last time at this weight. A deload takes 5% off if left empty, and the reps keep climbing.'
+                          )
+                        : t(
+                            'exercises.sortableExerciseItem.deloadHint',
+                            'How many sessions in a row may miss the goal (holding the weight) before the next one drops by the deload percentage. 0 deloads after the first miss. Leave empty to just hold the weight.'
+                          )
+                    }
                   >
                     {t(
                       'exercises.sortableExerciseItem.deloadAfterMisses',
@@ -929,7 +1057,9 @@ export const SortableExerciseItem = ({
                         'exercises.sortableExerciseItem.deloadPercent',
                         'Deload %'
                       )}
-                      placeholder={String(DEFAULT_DELOAD_PERCENT)}
+                      placeholder={String(
+                        defaultDeloadPercentFor(progressionMode)
+                      )}
                       disabled={failuresAllowed.trim() === ''}
                       {...failureSettingInput(
                         'deload_percent',
@@ -1140,6 +1270,15 @@ export const SortableExerciseItem = ({
                 </div>
               )}
             </div>
+            {/* Below the row, so the hint doesn't lift the rep step field */}
+            {isDoubleProgression && (
+              <p className="text-[10px] text-muted-foreground">
+                {t(
+                  'exercises.sortableExerciseItem.repStepHint',
+                  'Reps go up at most to the top of the range. RPE and RIR are saved for your reports but do not change these suggestions.'
+                )}
+              </p>
+            )}
           </div>
         )}
 
@@ -1377,19 +1516,31 @@ export const SortableExerciseItem = ({
 
               <div className="p-3 rounded-lg border border-border/60 bg-muted/30 space-y-1.5">
                 <div className="font-semibold text-foreground text-xs flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-amber-500" />
+                  <span className="h-2 w-2 rounded-full bg-primary" />
                   {t(
-                    'exercises.sortableExerciseItem.doubleTripleGuideTitle',
-                    'Double and Triple Progression (Rep Range)'
+                    'exercises.sortableExerciseItem.doubleProgressionTitle',
+                    'Double Progression (Rep Range, Then Weight)'
                   )}
                 </div>
                 <p className="text-muted-foreground">
                   {t(
-                    'exercises.sortableExerciseItem.doubleGuideBody',
-                    'Set a rep range per set, such as 8 to 12. Keep the load while reps climb. Once every working set reaches the top of the range, the load goes up by your increment and reps drop back to the bottom.'
+                    'exercises.sortableExerciseItem.doubleProgressionExplained',
+                    "Work through a rep range set by set. Each set aims for last time's reps plus the rep step, up to the top of the range. Once every working set reaches the top, the weight goes up by your increment and the sets start again at the bottom."
                   )}
                 </p>
-                <p className="text-muted-foreground">
+                <p className="text-primary font-medium">
+                  {t(
+                    'exercises.sortableExerciseItem.bestForDoubleProgression',
+                    '• Best for: Machines, dumbbells and accessories where small weight jumps are hard.'
+                  )}
+                </p>
+                <p className="text-muted-foreground italic">
+                  {t(
+                    'exercises.sortableExerciseItem.exampleDoubleProgression',
+                    '• Example: Range 8–12 at 40 kg. 8, 8, 8 → next time 9, 9, 9. Once you hit 12, 12, 12 → 42.5 kg and back to 8 reps.'
+                  )}
+                </p>
+                <p className="text-muted-foreground pt-1">
                   {t(
                     'exercises.sortableExerciseItem.tripleGuideBody',
                     'Triple progression adds a set before adding load: up to two sets more than planned. Once those are all at the top, the load goes up and you go back to the planned sets.'

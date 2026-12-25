@@ -22,13 +22,17 @@ import {
 import { queryClient } from '../hooks/queryClient';
 import { invalidateMedicationEntryCaches } from '../hooks/invalidateMedicationEntryCaches';
 import { addLog, _flushBuffer } from '../services/LogService';
-import type { MedicationEntry, MedicationEntryStatus } from '@workspace/shared';
-import { addDays } from '../utils/dateUtils';
+import type {
+  MedicationDetail,
+  MedicationEntry,
+  MedicationEntryStatus,
+} from '@workspace/shared';
+import { addDays, getDeviceTimezone } from '../utils/dateUtils';
 import {
   belongsToOtherServer,
   currentServerConfig,
 } from './notificationServerScope';
-import { isDoseLogged } from '../utils/medications';
+import { doseEntryLookup, isDoseLogged } from '../utils/medications';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import {
   acknowledgeNativeMedicationActionResults,
@@ -183,8 +187,10 @@ function actionDedupeId(action: {
   entryDate: string;
   doses: { medicationId: string; scheduleId: string | null }[];
   userId?: string | null;
+  serverId?: string | null;
 }): string {
-  const prefix = action.userId ? `${action.userId}_` : '';
+  const server = action.serverId ? `${action.serverId}_` : '';
+  const prefix = server + (action.userId ? `${action.userId}_` : '');
   if (action.key) return `${prefix}${action.key}`;
   const doseIds = action.doses
     .map((d) => `${d.medicationId}:${d.scheduleId ?? ''}`)
@@ -231,7 +237,7 @@ async function writePendingActions(
   }
 }
 
-async function enqueuePendingAction(
+export async function enqueuePendingAction(
   record: PendingMedicationNotificationAction
 ): Promise<boolean> {
   return withPendingActionsLock(async () => {
@@ -248,6 +254,7 @@ async function removePendingAction(record: {
   entryDate: string;
   doses: { medicationId: string; scheduleId: string | null }[];
   userId?: string | null;
+  serverId?: string | null;
 }): Promise<void> {
   await withPendingActionsLock(async () => {
     const existing = await readPendingActions();
@@ -435,7 +442,9 @@ export async function syncSnoozedMedicationReminders(
   desiredKeys: Set<string>,
   activeSnoozeNotifications: Notifications.NotificationContent[] = [],
   ownedMedicationIds?: Set<string>,
-  todayEntries?: MedicationEntry[]
+  todayEntries?: MedicationEntry[],
+  medications?: readonly MedicationDetail[],
+  timezone: string = getDeviceTimezone()
 ): Promise<Set<string>> {
   return withPendingActionsLock(async () => {
     const read = await tryReadSnoozedReminders();
@@ -545,12 +554,21 @@ export async function syncSnoozedMedicationReminders(
       }
 
       const entriesForDate = await getEntriesForDate(candidate.entryDate);
+      const loggedEntry =
+        entriesForDate === null
+          ? null
+          : doseEntryLookup(
+              medications,
+              entriesForDate,
+              candidate.entryDate,
+              timezone
+            );
       const hasUnloggedDose =
-        entriesForDate === null ||
+        loggedEntry === null ||
         candidate.doses.some(
           (d) =>
             (!ownedMedicationIds || ownedMedicationIds.has(d.medicationId)) &&
-            !isDoseLogged(entriesForDate, d.medicationId, d.scheduleId)
+            !isDoseLogged(loggedEntry, d.medicationId, d.scheduleId)
         );
       if (hasUnloggedDose) {
         retainedBaseKeys.add(candidate.baseKey);
@@ -589,8 +607,9 @@ export async function flushPendingMedicationNotificationActions(): Promise<boole
   if (!serverConfig) return false;
   let ownedMedicationIds: Set<string>;
   let activeUserIds: Set<string>;
+  let medications: MedicationDetail[];
   try {
-    const medications = await listMedications({ serverConfig });
+    medications = await listMedications({ serverConfig });
     ownedMedicationIds = new Set(medications.map((m) => m.id));
     activeUserIds = new Set(
       medications
@@ -653,8 +672,14 @@ export async function flushPendingMedicationNotificationActions(): Promise<boole
           serverConfig,
         });
 
+        const loggedEntry = doseEntryLookup(
+          medications,
+          existing,
+          record.entryDate,
+          getDeviceTimezone()
+        );
         const unlogged = ownedDoses.filter(
-          (d) => !isDoseLogged(existing, d.medicationId, d.scheduleId)
+          (d) => !isDoseLogged(loggedEntry, d.medicationId, d.scheduleId)
         );
 
         if (unlogged.length > 0) {
@@ -762,8 +787,8 @@ export async function processMedicationNotificationResponse(
   const userId = data?.userId ?? null;
   const serverId = data?.serverId ?? null;
   const dedupeKey = isSnooze
-    ? `snooze_${actionDedupeId({ key: baseKey, entryDate, doses, userId })}`
-    : actionDedupeId({ key: baseKey, entryDate, doses, userId });
+    ? `snooze_${actionDedupeId({ key: baseKey, entryDate, doses, userId, serverId })}`
+    : actionDedupeId({ key: baseKey, entryDate, doses, userId, serverId });
 
   const existingPromise = inFlightActions.get(dedupeKey);
   if (existingPromise) {
@@ -1030,6 +1055,7 @@ async function applyNativeResultsOnce(): Promise<boolean> {
         entryDate: result.entryDate,
         doses: result.doses,
         userId: result.userId,
+        serverId: result.serverId,
       });
       await removeSnoozedReminder(result.key);
       addLog(
@@ -1263,12 +1289,18 @@ async function handleNotificationAction(
       serverConfig,
     });
 
+    const loggedEntry = doseEntryLookup(
+      medications,
+      existing,
+      entryDate,
+      getDeviceTimezone()
+    );
     const unlogged = doses.filter(
-      (d) => !isDoseLogged(existing, d.medicationId, d.scheduleId)
+      (d) => !isDoseLogged(loggedEntry, d.medicationId, d.scheduleId)
     );
 
     if (unlogged.length === 0) {
-      await removePendingAction({ key, entryDate, doses, userId });
+      await removePendingAction({ key, entryDate, doses, userId, serverId });
       await removeSnoozedReminder(key);
       await clearMatchingReminders(notificationId, key, doses, entryDate);
       invalidateMedicationEntryCaches(queryClient);
@@ -1290,7 +1322,7 @@ async function handleNotificationAction(
       )
     );
 
-    await removePendingAction({ key, entryDate, doses, userId });
+    await removePendingAction({ key, entryDate, doses, userId, serverId });
     await removeSnoozedReminder(key);
     await clearMatchingReminders(notificationId, key, doses, entryDate);
 

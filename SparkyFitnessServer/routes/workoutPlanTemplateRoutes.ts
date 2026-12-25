@@ -1,75 +1,25 @@
 import express from 'express';
 import { authenticate } from '../middleware/authMiddleware.js';
 import workoutPlanTemplateService from '../services/workoutPlanTemplateService.js';
-import starterWorkoutPlanService from '../services/starterWorkoutPlanService.js';
-import {
-  starterWorkoutPlanCreateRequestSchema,
-  starterWorkoutPlanKeySchema,
-} from '@workspace/shared';
+import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 const router = express.Router();
-/**
- * @swagger
- * /workout-plan-templates/starter:
- *   get:
- *     summary: List the built-in starter plans
- *     tags: [Fitness & Workouts]
- *     description: Keys, session keys (rotation order) and exercise counts of the built-in starter plans. Apps show translated names for them.
- *     security:
- *       - cookieAuth: []
- *     responses:
- *       200:
- *         description: The starter plans.
- *       401:
- *         description: Unauthorized.
- */
-router.get('/starter', authenticate, (_req, res) => {
-  res.status(200).json(starterWorkoutPlanService.listStarterWorkoutPlans());
-});
-/**
- * @swagger
- * /workout-plan-templates/starter/{key}:
- *   post:
- *     summary: Copy a starter plan into the user's account
- *     tags: [Fitness & Workouts]
- *     description: Imports the plan's exercises, creates one editable preset per session and an active sequential (rotation) plan over them. Optional plan_name and session_names (by session key) carry the user's language.
- *     security:
- *       - cookieAuth: []
- *     parameters:
- *       - in: path
- *         name: key
- *         required: true
- *         schema:
- *           type: string
- *           enum: [full_body, upper_lower, push_pull_legs, five_by_five]
- *     responses:
- *       201:
- *         description: The new workout plan template.
- *       400:
- *         description: Unknown plan or invalid body.
- *       401:
- *         description: Unauthorized.
- */
-router.post('/starter/:key', authenticate, async (req, res, next) => {
-  const key = starterWorkoutPlanKeySchema.safeParse(req.params.key);
-  const body = starterWorkoutPlanCreateRequestSchema.safeParse(req.body ?? {});
-  if (!key.success || !body.success) {
-    res.status(400).json({
-      error: 'Invalid starter plan request.',
-      details: key.success ? body.error?.flatten() : key.error.flatten(),
+function routeTemplateId(raw: string | string[] | undefined): string {
+  return Array.isArray(raw) ? (raw[0] ?? '') : (raw ?? '');
+}
+const planWriteRateLimiter = createUserRateLimiter(20, 60_000);
+const enforcePlanWriteRateLimit: express.RequestHandler = (req, res, next) => {
+  const retryAfter = planWriteRateLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    res.status(429).json({
+      error: 'Too many workout plan changes. Please try again shortly.',
     });
     return;
   }
-  try {
-    const plan = await starterWorkoutPlanService.createStarterWorkoutPlan(
-      req.userId,
-      key.data,
-      body.data
-    );
-    res.status(201).json(plan);
-  } catch (error) {
-    next(error);
-  }
-});
+  next();
+};
 /**
  * @swagger
  * /workout-plan-templates:
@@ -97,17 +47,23 @@ router.post('/starter/:key', authenticate, async (req, res, next) => {
  *       500:
  *         description: Internal server error.
  */
-router.post('/', authenticate, async (req, res, next) => {
-  try {
-    const newPlan = await workoutPlanTemplateService.createWorkoutPlanTemplate(
-      req.userId,
-      req.body
-    );
-    res.status(201).json(newPlan);
-  } catch (error) {
-    next(error);
+router.post(
+  '/',
+  authenticate,
+  enforcePlanWriteRateLimit,
+  async (req, res, next) => {
+    try {
+      const newPlan =
+        await workoutPlanTemplateService.createWorkoutPlanTemplate(
+          req.userId,
+          req.body
+        );
+      res.status(201).json(newPlan);
+    } catch (error) {
+      next(error);
+    }
   }
-});
+);
 /**
  * @swagger
  * /workout-plan-templates:
@@ -235,31 +191,36 @@ router.get('/:id', authenticate, async (req, res, next) => {
  *       500:
  *         description: Internal server error.
  */
-router.put('/:id', authenticate, async (req, res, next) => {
-  try {
-    const updatedPlan =
-      await workoutPlanTemplateService.updateWorkoutPlanTemplate(
-        req.userId,
-        req.params.id,
-        req.body
-      );
-    res.status(200).json(updatedPlan);
-  } catch (error) {
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    if (error.message.startsWith('Forbidden')) {
+router.put(
+  '/:id',
+  authenticate,
+  enforcePlanWriteRateLimit,
+  async (req, res, next) => {
+    try {
+      const updatedPlan =
+        await workoutPlanTemplateService.updateWorkoutPlanTemplate(
+          req.userId,
+          routeTemplateId(req.params.id),
+          req.body
+        );
+      res.status(200).json(updatedPlan);
+    } catch (error) {
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      return res.status(403).json({ error: error.message });
+      if (error.message.startsWith('Forbidden')) {
+        // @ts-expect-error TS(2571): Object is of type 'unknown'.
+        return res.status(403).json({ error: error.message });
+      }
+      if (
+        // @ts-expect-error TS(2571): Object is of type 'unknown'.
+        error.message.startsWith('Workout plan template not found')
+      ) {
+        // @ts-expect-error TS(2571): Object is of type 'unknown'.
+        return res.status(404).json({ error: error.message });
+      }
+      next(error);
     }
-    if (
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      error.message.startsWith('Workout plan template not found')
-    ) {
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      return res.status(404).json({ error: error.message });
-    }
-    next(error);
   }
-});
+);
 /**
  * @swagger
  * /workout-plan-templates/{id}:
@@ -289,29 +250,34 @@ router.put('/:id', authenticate, async (req, res, next) => {
  *       500:
  *         description: Internal server error.
  */
-router.delete('/:id', authenticate, async (req, res, next) => {
-  try {
-    const result = await workoutPlanTemplateService.deleteWorkoutPlanTemplate(
-      req.userId,
-      req.params.id
-    );
-    res.status(200).json(result);
-  } catch (error) {
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    if (error.message.startsWith('Forbidden')) {
+router.delete(
+  '/:id',
+  authenticate,
+  enforcePlanWriteRateLimit,
+  async (req, res, next) => {
+    try {
+      const result = await workoutPlanTemplateService.deleteWorkoutPlanTemplate(
+        req.userId,
+        routeTemplateId(req.params.id)
+      );
+      res.status(200).json(result);
+    } catch (error) {
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      return res.status(403).json({ error: error.message });
+      if (error.message.startsWith('Forbidden')) {
+        // @ts-expect-error TS(2571): Object is of type 'unknown'.
+        return res.status(403).json({ error: error.message });
+      }
+      if (
+        // @ts-expect-error TS(2571): Object is of type 'unknown'.
+        error.message.startsWith('Workout plan template not found')
+      ) {
+        // @ts-expect-error TS(2571): Object is of type 'unknown'.
+        return res.status(404).json({ error: error.message });
+      }
+      next(error);
     }
-    if (
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      error.message.startsWith('Workout plan template not found')
-    ) {
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      return res.status(404).json({ error: error.message });
-    }
-    next(error);
   }
-});
+);
 /**
  * @swagger
  * /workout-plan-templates/active/{date}:

@@ -3,7 +3,9 @@ import {
   adaptiveTdeeRangeQueryKeyRoot,
   adaptiveTdeeRootQueryKey,
   bloodAlcoholRootQueryKey,
+  customReportDataQueryKeyRoot,
   exerciseHistoryResetQueryKey,
+  exerciseStatsQueryKeyRoot,
   glucoseSamplesQueryKeyRoot,
   glucoseContextQueryKeyRoot,
   customMeasurementsRootQueryKey,
@@ -17,6 +19,8 @@ import {
   heartRateSamplesQueryKeyRoot,
   heartRateDaySleepQueryKeyRoot,
   shoesQueryKey,
+  mobilitySessionsRootQueryKey,
+  watchTrainingRootQueryKey,
 } from './queryKeys';
 
 const dailySummaryQueryFamily = ['dailySummary'] as const;
@@ -56,6 +60,10 @@ export function refreshHealthSyncCache(queryClient: QueryClient) {
   // The server links synced runs to the default pair of shoes, so the pairs'
   // mileage changes with the workouts this sync uploaded.
   void queryClient.invalidateQueries({ queryKey: shoesQueryKey });
+  // A custom report's daily values come from the same synced data.
+  void queryClient.invalidateQueries({
+    queryKey: customReportDataQueryKeyRoot,
+  });
   // The expenditure estimate is worked out from the weights this sync brought in.
   void queryClient.invalidateQueries({ queryKey: adaptiveTdeeRootQueryKey });
   void queryClient.invalidateQueries({
@@ -67,6 +75,11 @@ export function refreshHealthSyncCache(queryClient: QueryClient) {
   // previous-period query is not refetched on focus, so refresh both families.
   void queryClient.invalidateQueries({ queryKey: heartRateRangeQueryKeyRoot });
   void queryClient.invalidateQueries({ queryKey: heartRateReportQueryKeyRoot });
+  void queryClient.invalidateQueries({ queryKey: exerciseStatsQueryKeyRoot });
+  void queryClient.invalidateQueries({ queryKey: watchTrainingRootQueryKey });
+  void queryClient.invalidateQueries({
+    queryKey: mobilitySessionsRootQueryKey,
+  });
   // Raw readings behind the report's range and day timelines and the cardio
   // session heart rate chart
   void queryClient.invalidateQueries({

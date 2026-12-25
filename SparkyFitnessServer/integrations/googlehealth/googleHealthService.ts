@@ -1,7 +1,9 @@
 import axios from 'axios';
 import { log } from '../../config/logging.js';
 import { logRawResponse } from '../../utils/diagnosticLogger.js';
+import { getSystemClient } from '../../db/poolManager.js';
 import * as googleOAuth from '../google/googleOAuth.js';
+import { claimOAuthState, persistOAuthState } from '../../utils/oauthState.js';
 import { isPermissionRejection } from '../../services/providerFetchResult.js';
 
 function anonymizeGoogleHealthData(data: unknown): unknown {
@@ -92,25 +94,55 @@ const GOOGLE_HEALTH_OAUTH = {
   label: 'Google Health',
 } as const;
 
-function getAuthorizationUrl(userId: string, redirectUri: string) {
+async function getAuthorizationUrl(userId: string, redirectUri: string) {
+  const client = await getSystemClient();
+  let state: string;
+  try {
+    ({ state } = await persistOAuthState(client, {
+      userId,
+      providerType: 'googlehealth',
+    }));
+  } finally {
+    client.release();
+  }
   return googleOAuth.getAuthorizationUrl(
     GOOGLE_HEALTH_OAUTH,
     userId,
     redirectUri,
-    GOOGLE_HEALTH_SCOPES
+    GOOGLE_HEALTH_SCOPES,
+    state
   );
 }
 
-function exchangeCodeForTokens(
-  userId: string,
+async function exchangeCodeForTokens(
+  state: unknown,
   code: string,
-  redirectUri: string
+  redirectUri: string,
+  actorUserId: string
 ) {
+  const client = await getSystemClient();
+  let providerRowId: string;
+  let ownerUserId: string;
+  try {
+    // Consumes the single-use state before anything is decrypted or sent to
+    // Google; the claimed row is the one that gets the tokens.
+    const claimed = await claimOAuthState(client, {
+      state,
+      providerType: 'googlehealth',
+      actorUserId,
+    });
+    providerRowId = claimed.id;
+    ownerUserId = claimed.user_id;
+  } finally {
+    client.release();
+  }
   return googleOAuth.exchangeCodeForTokens(
     GOOGLE_HEALTH_OAUTH,
-    userId,
+    ownerUserId,
     code,
-    redirectUri
+    redirectUri,
+    'google',
+    providerRowId
   );
 }
 

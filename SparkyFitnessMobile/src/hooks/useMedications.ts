@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   keepPreviousData,
@@ -14,6 +14,7 @@ import {
   listEntries,
   createMedication,
   updateMedication,
+  updateMedicationStock,
   deleteMedication,
   createSchedule,
   updateSchedule,
@@ -30,16 +31,19 @@ import {
 } from './queryKeys';
 import { invalidateMedicationEntryCaches } from './invalidateMedicationEntryCaches';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
-import { entryMatchesDose, type DueDose } from '../utils/medications';
+import { doseEntryLookup, type DueDose } from '../utils/medications';
+import { useDeviceTimezone } from './useDeviceClock';
 import { addLog } from '../services/LogService';
 import type {
   CreateMedicationInput,
   UpdateMedicationInput,
+  UpdateMedicationStockInput,
   CreateMedicationEntryInput,
   UpdateMedicationEntryInput,
   CreateScheduleInput,
   UpdateScheduleInput,
   Medication,
+  MedicationDetail,
   MedicationEntry,
 } from '@workspace/shared';
 
@@ -107,6 +111,27 @@ export function useUpdateMedication() {
     mutationFn: ({ id, body }: { id: string; body: UpdateMedicationInput }) =>
       updateMedication(id, body),
     onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey });
+      queryClient.invalidateQueries({
+        queryKey: medicationDetailQueryKey(variables.id),
+      });
+    },
+  });
+}
+
+export function useUpdateMedicationStock() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      body,
+    }: {
+      id: string;
+      body: UpdateMedicationStockInput;
+    }) => updateMedicationStock(id, body),
+    // Also after a failure: the change may have been saved and only the answer
+    // lost, so show the current amount before it is sent again.
+    onSettled: (_data, _error, variables) => {
       queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey });
       queryClient.invalidateQueries({
         queryKey: medicationDetailQueryKey(variables.id),
@@ -223,23 +248,30 @@ export function useDeleteMedicationEntry() {
  * rather than creating a duplicate. All actions show their own success
  * and error toasts.
  *
- * `entries` must cover `selectedDate` for the medications being acted on.
+ * `entries` must cover `selectedDate` for the medications being acted on, and
+ * `medications` must hold those medications: a dose logged without a slot is
+ * matched to one slot among them (see `doseEntryLookup`).
  */
 export function useLogDose(
   selectedDate: string,
-  entries: MedicationEntry[] | undefined
+  entries: MedicationEntry[] | undefined,
+  medications: readonly MedicationDetail[] | undefined
 ) {
   const { t } = useTranslation();
   const createEntryMutation = useCreateMedicationEntry();
   const updateEntryMutation = useUpdateMedicationEntry();
   const deleteEntryMutation = useDeleteMedicationEntry();
 
+  // The timezone decides which slot a dose logged without one fills, so a change
+  // of it (travel, an automatic switch) must recompute the match.
+  const timezone = useDeviceTimezone();
+  const lookup = useMemo(
+    () => doseEntryLookup(medications, entries, selectedDate, timezone),
+    [medications, entries, selectedDate, timezone]
+  );
   const entryForDue = useCallback(
-    (due: DueDose) =>
-      entries?.find((e) =>
-        entryMatchesDose(e, due.medication.id, due.schedule.id)
-      ),
-    [entries]
+    (due: DueDose) => lookup(due.medication.id, due.schedule.id),
+    [lookup]
   );
 
   const showEntryError = useCallback((message: string, error: Error) => {

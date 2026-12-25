@@ -295,10 +295,12 @@ export function buildWidgetKeys(
     ...(hasDisplayableHealthMetrics ? ['healthMetrics'] : []),
     'energyBalance',
     'dailyScores',
+    'weight',
     ...visibleMealTypeIds.map(mealWidgetKey),
     'dayNote',
     'exercise',
     'challenges',
+    'routines',
     'caffeine',
     'bloodAlcohol',
   ];
@@ -325,8 +327,10 @@ export function generateDefaultLayouts(mealKeys: string[]): DashboardLayouts {
     { i: 'energyBalance', x: 0, y: 16, w: 12, h: 6, minW: 3, minH: 5 },
     // Right under the wearable & energy summaries it is read with.
     { i: 'dailyScores', x: 0, y: 22, w: 12, h: 8, minW: 4, minH: 5 },
+    // Left off a layout saved before it existed (see `hiddenByDefault`).
+    { i: 'weight', x: 0, y: 30, w: 12, h: 10, minW: 3, minH: 6 },
   ];
-  let lgY = 30;
+  let lgY = 40;
   for (const key of mealKeys) {
     lg.push({ i: key, x: 0, y: lgY, w: 12, h: 4, minW: 3, minH: 3 });
     lgY += 4;
@@ -338,13 +342,14 @@ export function generateDefaultLayouts(mealKeys: string[]): DashboardLayouts {
   // Registered only for members of a challenge; for anyone else the grid
   // has no child for this tile and compacts the space away.
   lg.push({ i: 'challenges', x: 0, y: lgY + 4, w: 6, h: 7, minW: 3, minH: 4 });
+  lg.push({ i: 'routines', x: 0, y: lgY + 11, w: 12, h: 6, minW: 3, minH: 4 });
   // Full width and last: the caffeine card carries a curve, which is
   // unreadable in a quarter-width tile.
-  lg.push({ i: 'caffeine', x: 0, y: lgY + 11, w: 12, h: 11, minW: 4, minH: 7 });
+  lg.push({ i: 'caffeine', x: 0, y: lgY + 18, w: 12, h: 11, minW: 4, minH: 7 });
   lg.push({
     i: 'bloodAlcohol',
     x: 0,
-    y: lgY + 22,
+    y: lgY + 29,
     w: 12,
     h: 12,
     minW: 4,
@@ -358,8 +363,9 @@ export function generateDefaultLayouts(mealKeys: string[]): DashboardLayouts {
     { i: 'healthMetrics', x: 0, y: 16, w: 10, h: 6, minW: 3, minH: 4 },
     { i: 'energyBalance', x: 0, y: 22, w: 10, h: 6, minW: 3, minH: 5 },
     { i: 'dailyScores', x: 0, y: 28, w: 10, h: 8, minW: 4, minH: 5 },
+    { i: 'weight', x: 0, y: 36, w: 10, h: 10, minW: 3, minH: 6 },
   ];
-  let mdY = 36;
+  let mdY = 46;
   for (const key of mealKeys) {
     md.push({ i: key, x: 0, y: mdY, w: 10, h: 4, minW: 3, minH: 3 });
     mdY += 4;
@@ -368,17 +374,17 @@ export function generateDefaultLayouts(mealKeys: string[]): DashboardLayouts {
   mdY += 5;
   md.push({ i: 'exercise', x: 0, y: mdY, w: 10, h: 4, minW: 3, minH: 3 });
   md.push({ i: 'challenges', x: 0, y: mdY + 4, w: 5, h: 7, minW: 3, minH: 4 });
-  md.push({ i: 'caffeine', x: 0, y: mdY + 11, w: 10, h: 11, minW: 4, minH: 7 });
+  md.push({ i: 'routines', x: 0, y: mdY + 11, w: 10, h: 6, minW: 3, minH: 4 });
+  md.push({ i: 'caffeine', x: 0, y: mdY + 18, w: 10, h: 11, minW: 4, minH: 7 });
   md.push({
     i: 'bloodAlcohol',
     x: 0,
-    y: mdY + 22,
+    y: mdY + 29,
     w: 10,
     h: 12,
     minW: 4,
     minH: 7,
   });
-
   // sm / xs: single column, everything stacked.
   const stacked = (cols: number): WidgetLayout[] => {
     const out: WidgetLayout[] = [];
@@ -394,10 +400,12 @@ export function generateDefaultLayouts(mealKeys: string[]): DashboardLayouts {
     push('healthMetrics', 6, 4);
     push('energyBalance', 8, 5);
     push('dailyScores', 22, 7);
+    push('weight', 10, 6);
     for (const key of mealKeys) push(key, 4, 3);
     push('dayNote', 5, 4);
     push('exercise', 4, 3);
     push('challenges', 7, 4);
+    push('routines', 6, 4);
     push('caffeine', 11, 7);
     push('bloodAlcohol', 12, 7);
     return out;
@@ -480,4 +488,36 @@ export function reconcileLayouts(
   });
 
   return result;
+}
+
+/**
+ * The widget keys hidden right now. A saved row's own list wins; with no row
+ * the page's `defaultHidden` applies. A key in `hiddenByDefault` is also
+ * hidden while the saved layout has never placed it, so a widget added later
+ * stays off for people who already customised the page. The first save writes
+ * it into the saved list, after which restoring it works as for any widget.
+ */
+export function effectiveHiddenKeys(
+  saved:
+    | { layout?: Partial<DashboardLayouts> | null; hidden?: string[] | null }
+    | null
+    | undefined,
+  defaultHidden: string[] | undefined,
+  hiddenByDefault: string[] | undefined,
+  fallback: string[]
+): string[] {
+  const base = saved?.hidden ?? defaultHidden ?? fallback;
+  if (!saved || !hiddenByDefault || hiddenByDefault.length === 0) return base;
+  // A stored layout is untrusted: ignore a breakpoint that is not a list, and
+  // an item that is not an object, as `reconcileLayouts` does.
+  const lg = saved.layout?.lg;
+  const placed = new Set(
+    (Array.isArray(lg) ? lg : []).flatMap((it) =>
+      it && typeof it === 'object' && typeof it.i === 'string' ? [it.i] : []
+    )
+  );
+  const extra = hiddenByDefault.filter(
+    (key) => !placed.has(key) && !base.includes(key)
+  );
+  return extra.length > 0 ? [...base, ...extra] : base;
 }

@@ -40,6 +40,13 @@ jest.mock('react-router-dom', () => ({
   useSearchParams: () => [mockSearchParams],
 }));
 
+// The load pass reads the plate inventory for a barbell's empty bar; the
+// standard set stands in for it here.
+jest.mock('@/hooks/PlateInventory/usePlateInventory', () => ({
+  useLoadPlateInventory: () => async () => null,
+  fetchActiveGymForProgression: jest.fn().mockResolvedValue(null),
+}));
+
 jest.mock('@/contexts/ActiveUserContext', () => ({
   useActiveUser: () => ({ activeUserId: 'user-1' }),
 }));
@@ -72,10 +79,6 @@ jest.mock('@/hooks/Exercises/useWorkoutPresets', () => ({
     mutateAsync: jest.fn(),
     isPending: false,
   }),
-}));
-
-jest.mock('@/hooks/PlateInventory/usePlateInventory', () => ({
-  fetchActiveGymForProgression: jest.fn().mockResolvedValue(null),
 }));
 
 jest.mock('@/utils/guidedWorkoutSpeech', () => ({

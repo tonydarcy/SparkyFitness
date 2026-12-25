@@ -34,9 +34,13 @@ import type { TFunction } from 'i18next';
 import { useFoodSearchSelection } from '../hooks/useFoodSearchSelection';
 import type { BasketRow } from '../hooks/useFoodSearchSelection';
 import { useDiaryDateStore } from '../stores/diaryDateStore';
-import { formatDateLabel, getDeviceTimezone } from '../utils/dateUtils';
+import {
+  formatDateLabel,
+  getDeviceTimezone,
+  getTodayDate,
+} from '../utils/dateUtils';
+import { prefillEntryTime, userHourMinute } from '@workspace/shared';
 import { formatTimeLabel } from '../utils/entryTimeDisplay';
-import { userHourMinute } from '@workspace/shared';
 import { DECIMAL_INPUT_REGEX, parseDecimalInput } from '../utils/numericInput';
 import { formatServingUnit } from '../utils/foodDetails';
 import { getMealTypeDisplayLabel } from '../utils/mealNutrition';
@@ -206,20 +210,7 @@ const FoodEntryMultiAddScreen: React.FC<FoodEntryMultiAddScreenProps> = ({
   const [bulkMealTypeId, setBulkMealTypeId] = useState<string | null>(null);
   const effectiveBulkMealTypeId = bulkMealTypeId ?? resolvedDefaultMealTypeId;
 
-  // One entry time for every row ('' = no time), so a whole meal logged
-  // together shares the time it was eaten.
   const { preferences } = usePreferences();
-  const timeSheetRef = useRef<TimeSheetRef>(null);
-  const [entryTime, setEntryTime] = useState('');
-  const handleSetEntryTimeNow = () => {
-    const { hour, minute } = userHourMinute(getDeviceTimezone());
-    setEntryTime(
-      `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
-    );
-  };
-  const entryTimeLabel =
-    formatTimeLabel(entryTime, preferences?.time_format) ??
-    t('foodEntryAdd.labels.none', { defaultValue: 'None' });
 
   // Backfill rows seeded without a meal type (opened generically, with no
   // route mealTypeId context) once the app default resolves. Guarded so it
@@ -265,6 +256,43 @@ const FoodEntryMultiAddScreen: React.FC<FoodEntryMultiAddScreenProps> = ({
 
   const { submitBatch, isSubmitting } = useAddFoodEntriesBatch();
 
+  // #2731: one time for every food of the batch, prefilled like single add
+  // (the meal's default time, or now for today) and following the bulk meal
+  // until the person picks a time.
+  const timeSheetRef = useRef<TimeSheetRef>(null);
+  const chosenEntryTime = useFoodSearchSelectionStore(
+    (state) => state.batchEntryTime
+  );
+  const setChosenEntryTime = useFoodSearchSelectionStore(
+    (state) => state.setBatchEntryTime
+  );
+  const bulkMealDefaultTime = mealTypeById.get(
+    effectiveBulkMealTypeId
+  )?.default_time;
+  const prefilledEntryTime = useMemo(
+    () =>
+      prefillEntryTime({
+        defaultTime: bulkMealDefaultTime,
+        isToday: date === getTodayDate(),
+        tz: getDeviceTimezone(),
+      }),
+    [date, bulkMealDefaultTime]
+  );
+  const entryTime = chosenEntryTime ?? prefilledEntryTime;
+  const handleSelectEntryTime = (time: string) => {
+    if (isSubmitting) return;
+    setChosenEntryTime(time);
+  };
+  const handleSetEntryTimeNow = () => {
+    const { hour, minute } = userHourMinute(getDeviceTimezone());
+    handleSelectEntryTime(
+      `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
+    );
+  };
+  const entryTimeLabel =
+    formatTimeLabel(entryTime, preferences?.time_format) ??
+    t('foodEntryAdd.labels.none', { defaultValue: 'None' });
+
   // Rows excluded from a plain "Add all": a confirmed rejection is safe to
   // retry (the server told us it did not commit), but an unknown outcome may
   // already be in the diary — resubmitting it needs the explicit per-row
@@ -299,7 +327,7 @@ const FoodEntryMultiAddScreen: React.FC<FoodEntryMultiAddScreenProps> = ({
       entryDate: date,
       entryTime,
     }),
-    [date, entryTime, resolvedDefaultMealTypeId]
+    [date, resolvedDefaultMealTypeId, entryTime]
   );
 
   const runBatch = useCallback(
@@ -377,7 +405,9 @@ const FoodEntryMultiAddScreen: React.FC<FoodEntryMultiAddScreenProps> = ({
     count: retryableRows.length,
   });
 
-  const showNetCarbs = preferences?.show_net_carbs === true;
+  const showNetCarbs =
+    preferences?.show_net_carbs === true ||
+    preferences?.carb_display_basis === 'excluding_fiber';
 
   const liveDailyDelta = useMemo(
     () => computeMultiAddLiveDelta(selection.basketRows),
@@ -471,8 +501,8 @@ const FoodEntryMultiAddScreen: React.FC<FoodEntryMultiAddScreenProps> = ({
               </TouchableOpacity>
               <TouchableOpacity
                 activeOpacity={0.7}
-                className="ml-4"
                 disabled={isSubmitting}
+                className="ml-4"
                 onPress={handleSetEntryTimeNow}
               >
                 <Text className="text-text-link text-sm font-medium">
@@ -482,14 +512,12 @@ const FoodEntryMultiAddScreen: React.FC<FoodEntryMultiAddScreenProps> = ({
               {entryTime !== '' && (
                 <TouchableOpacity
                   activeOpacity={0.7}
-                  className="ml-4"
                   disabled={isSubmitting}
-                  onPress={() => setEntryTime('')}
+                  className="ml-4"
+                  onPress={() => handleSelectEntryTime('')}
                 >
                   <Text className="text-text-link text-sm font-medium">
-                    {t('foodEntryAdd.actions.clear', {
-                      defaultValue: 'Clear',
-                    })}
+                    {t('foodEntryAdd.actions.clear', { defaultValue: 'Clear' })}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -707,7 +735,7 @@ const FoodEntryMultiAddScreen: React.FC<FoodEntryMultiAddScreenProps> = ({
       <TimeSheet
         ref={timeSheetRef}
         value={entryTime}
-        onSelectTime={setEntryTime}
+        onSelectTime={handleSelectEntryTime}
       />
     </View>
   );

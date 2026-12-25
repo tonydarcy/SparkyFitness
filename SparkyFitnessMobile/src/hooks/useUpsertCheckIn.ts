@@ -4,6 +4,7 @@ import Toast from 'react-native-toast-message';
 import { upsertCheckIn } from '../services/api/measurementsApi';
 import {
   adaptiveTdeeRootQueryKey,
+  goalWeightPlanQueryKey,
   latestMeasurementsOnOrBeforeRootQueryKey,
   measurementsQueryKey,
 } from './queryKeys';
@@ -45,6 +46,8 @@ export function useUpsertCheckIn(options?: { showErrorToast?: boolean }) {
       });
       // Weight feeds the adaptive expenditure estimate.
       queryClient.invalidateQueries({ queryKey: adaptiveTdeeRootQueryKey });
+      // The goal weight plan is built from the weigh-in trend.
+      queryClient.invalidateQueries({ queryKey: goalWeightPlanQueryKey });
       refreshHealthSyncCache(queryClient);
     },
     onError: (error) => {

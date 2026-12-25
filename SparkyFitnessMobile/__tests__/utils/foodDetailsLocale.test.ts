@@ -6,6 +6,7 @@ import {
   formatServingSizeDisplay,
   formatServingSizeForDisplay,
   formatCaloriesForDisplay,
+  formatMacroForDisplay,
   formatVariantServingLabel,
   formatVariantLabel,
   buildLocalVariantOptions,
@@ -26,6 +27,18 @@ describe('foodDetails: INPUT vs DISPLAY formatting split', () => {
     calories: 0.5,
     servingDescription: undefined,
   };
+
+  test('formatMacroForDisplay keeps one decimal in the app locale (#2728)', async () => {
+    await i18n.changeLanguage('en');
+    expect(formatMacroForDisplay(12.34)).toBe('12.3');
+    expect(formatMacroForDisplay(28)).toBe('28');
+    // Under one gram also keeps one decimal, as the web shows it.
+    expect(formatMacroForDisplay(0.66)).toBe('0.7');
+    expect(formatMacroForDisplay(0.04)).toBe('0');
+
+    await i18n.changeLanguage('pl');
+    expect(formatMacroForDisplay(12.34)).toBe('12,3');
+  });
 
   describe('editable input/storage formatting stays locale-neutral', () => {
     test('formatServingSizeDisplay keeps a dot decimal separator for input parsing', async () => {
@@ -67,24 +80,28 @@ describe('foodDetails: INPUT vs DISPLAY formatting split', () => {
 
     test('formatVariantServingLabel localizes the serving quantity', async () => {
       await i18n.changeLanguage('en');
-      expect(formatVariantServingLabel(fractionalServingValues)).toBe(
+      expect(formatVariantServingLabel(i18n.t, fractionalServingValues)).toBe(
         '1.5 cups'
       );
 
       const plCup = `1,5 ${catalogText('pl', 'foodUnit.unitPlurals.cup_few')}`;
       await i18n.changeLanguage('pl');
-      expect(formatVariantServingLabel(fractionalServingValues)).toBe(plCup);
+      expect(formatVariantServingLabel(i18n.t, fractionalServingValues)).toBe(
+        plCup
+      );
     });
 
     test('formatVariantLabel localizes the serving quantity and calories', async () => {
       await i18n.changeLanguage('en');
-      expect(formatVariantLabel(fractionalServingValues)).toBe(
-        '1.5 cups (0.5 cal)'
+      expect(formatVariantLabel(i18n.t, fractionalServingValues)).toBe(
+        '1.5 cups (0.5 kcal)'
       );
 
-      const plCupWithCal = `1,5 ${catalogText('pl', 'foodUnit.unitPlurals.cup_few')} (0,5 cal)`;
+      const plCupWithCal = `1,5 ${catalogText('pl', 'foodUnit.unitPlurals.cup_few')} (0,5 ${catalogText('pl', 'common.kcalUnit')})`;
       await i18n.changeLanguage('pl');
-      expect(formatVariantLabel(fractionalServingValues)).toBe(plCupWithCal);
+      expect(formatVariantLabel(i18n.t, fractionalServingValues)).toBe(
+        plCupWithCal
+      );
     });
   });
 
@@ -106,15 +123,17 @@ describe('foodDetails: INPUT vs DISPLAY formatting split', () => {
       ];
 
       await i18n.changeLanguage('en');
-      const enOptions = buildLocalVariantOptions(variants);
+      const enOptions = buildLocalVariantOptions(i18n.t, variants);
       expect(enOptions[0].perServingLabel).toBe('1.5 cups');
-      expect(enOptions[0].label).toBe('1.5 cups (0.5 cal)');
+      expect(enOptions[0].label).toBe('1.5 cups (0.5 kcal)');
 
       const plCup = `1,5 ${catalogText('pl', 'foodUnit.unitPlurals.cup_few')}`;
       await i18n.changeLanguage('pl');
-      const plOptions = buildLocalVariantOptions(variants);
+      const plOptions = buildLocalVariantOptions(i18n.t, variants);
       expect(plOptions[0].perServingLabel).toBe(plCup);
-      expect(plOptions[0].label).toBe(`${plCup} (0,5 cal)`);
+      expect(plOptions[0].label).toBe(
+        `${plCup} (0,5 ${catalogText('pl', 'common.kcalUnit')})`
+      );
     });
   });
 });

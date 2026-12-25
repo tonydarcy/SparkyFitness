@@ -48,15 +48,90 @@ const STANDARD_UNITS = new Set([
 
 export interface UsdaNutrient {
   nutrientId?: number;
+  nutrientNumber?: string;
   // Search results expose the nutrient name flatly; detail results nest it.
   nutrientName?: string;
+  unitName?: string;
   nutrient?: {
     id?: number;
+    number?: string;
     name?: string;
     unitName?: string;
   };
   value?: number;
   amount?: number;
+}
+
+const USDA_NUMBER_TO_ID: Record<string, number> = {
+  '208': 1008,
+  '957': 2047,
+  '958': 2048,
+  '203': 1003,
+  '204': 1004,
+  '205': 1005,
+  '291': 1079,
+  '269': 2000,
+  '307': 1093,
+  '306': 1092,
+  '301': 1087,
+  '303': 1089,
+  '601': 1253,
+  '606': 1258,
+  '605': 1257,
+  '645': 1292,
+  '646': 1293,
+  '320': 1106,
+  '401': 1162,
+  '262': 1057,
+  '255': 1051,
+  '221': 1018,
+};
+
+const USDA_NAME_TO_ID: Record<string, number> = {
+  energy: 1008,
+  'energy (atwater general factors)': 2047,
+  'energy (atwater specific factors)': 2048,
+  protein: 1003,
+  'total lipid (fat)': 1004,
+  'carbohydrate, by difference': 1005,
+  'fiber, total dietary': 1079,
+  'sugars, total including nlea': 2000,
+  'total sugars': 2000,
+  'sugars, total': 2000,
+  'sodium, na': 1093,
+  'potassium, k': 1092,
+  'calcium, ca': 1087,
+  'iron, fe': 1089,
+  cholesterol: 1253,
+  'fatty acids, total saturated': 1258,
+  'fatty acids, total trans': 1257,
+  'fatty acids, total monounsaturated': 1292,
+  'fatty acids, total polyunsaturated': 1293,
+  'vitamin a, rae': 1106,
+  'vitamin c, total ascorbic acid': 1162,
+  caffeine: 1057,
+  water: 1051,
+  'alcohol, ethyl': 1018,
+};
+
+function resolveUsdaNutrientId(n: UsdaNutrient): number | undefined {
+  const directId = n.nutrientId ?? n.nutrient?.id;
+  if (directId !== undefined && directId !== null) return directId;
+
+  const unitLower = (n.unitName ?? n.nutrient?.unitName)?.trim().toLowerCase();
+  const numberKey = (n.nutrientNumber ?? n.nutrient?.number)?.trim();
+  if (numberKey && USDA_NUMBER_TO_ID[numberKey] !== undefined) {
+    // Energy number 208 can be reported in kJ; only map kcal to 1008.
+    if (numberKey === '208' && unitLower === 'kj') return undefined;
+    return USDA_NUMBER_TO_ID[numberKey];
+  }
+
+  const rawName = (n.nutrient?.name ?? n.nutrientName)?.trim().toLowerCase();
+  if (rawName && USDA_NAME_TO_ID[rawName] !== undefined) {
+    if (rawName.startsWith('energy') && unitLower === 'kj') return undefined;
+    return USDA_NAME_TO_ID[rawName];
+  }
+  return undefined;
 }
 
 export interface UsdaMeasureUnit {
@@ -195,18 +270,33 @@ async function searchUsdaFoodsByBarcode(
 
 async function getUsdaFoodDetails(
   fdcId: string | number,
-  apiKey: string | undefined
+  apiKey: string | undefined,
+  signal?: AbortSignal
 ): Promise<UsdaFood> {
   try {
-    const detailsUrl = `${USDA_API_BASE_URL}/food/${fdcId}?api_key=${apiKey || ''}`;
-    const response = await fetch(detailsUrl, { method: 'GET' });
+    signal?.throwIfAborted();
+    const rawFdcId = String(fdcId).trim();
+    const numericFdcId = Number(rawFdcId);
+    if (
+      !/^[1-9]\d*$/.test(rawFdcId) ||
+      !Number.isSafeInteger(numericFdcId) ||
+      String(numericFdcId) !== rawFdcId
+    ) {
+      throw new Error(`Invalid USDA FDC ID: ${String(fdcId)}`);
+    }
+    const detailsUrl = new URL(`food/${numericFdcId}`, `${USDA_API_BASE_URL}/`);
+    if (apiKey) detailsUrl.searchParams.set('api_key', apiKey);
+    const response = await fetch(detailsUrl, { method: 'GET', signal });
+    signal?.throwIfAborted();
     log('debug', 'USDA API Details Response Status:', response.status);
     if (!response.ok) {
       const errorText = await response.text();
+      signal?.throwIfAborted();
       log('error', 'USDA Food Details API error:', errorText);
       throw new Error(`USDA API error: ${errorText}`);
     }
     const data = await response.json();
+    signal?.throwIfAborted();
     log('debug', 'USDA API Details Response Data:', data);
     return data;
   } catch (error) {
@@ -299,6 +389,41 @@ function parsePackageWeight(packageWeight: string | null | undefined) {
   return null;
 }
 
+const scaledOrNull = (
+  value: number | undefined,
+  scale: number,
+  precision: number
+): number | null =>
+  value === undefined
+    ? null
+    : Math.round(value * scale * precision) / precision;
+
+const USDA_STANDARD_FIELD_BY_ID: Record<number, string> = {
+  1008: 'calories',
+  2047: 'calories',
+  2048: 'calories',
+  1003: 'protein',
+  1004: 'fat',
+  1005: 'carbs',
+  1258: 'saturated_fat',
+  1293: 'polyunsaturated_fat',
+  1292: 'monounsaturated_fat',
+  1257: 'trans_fat',
+  1253: 'cholesterol',
+  1093: 'sodium',
+  1092: 'potassium',
+  1079: 'dietary_fiber',
+  2000: 'sugars',
+  1235: 'added_sugars',
+  1106: 'vitamin_a',
+  1162: 'vitamin_c',
+  1087: 'calcium',
+  1089: 'iron',
+  1057: 'caffeine_mg',
+  1051: 'water_ml',
+  1018: 'alcohol_g',
+};
+
 function mapUsdaBarcodeProduct(food: UsdaFood) {
   const nutrients: Record<string | number, number> = {};
   // Every provider nutrient field keyed by USDA's EXACT label (per-100g base),
@@ -306,11 +431,17 @@ function mapUsdaBarcodeProduct(food: UsdaFood) {
   // against their custom nutrients on import.
   const providerNutrientsByLabel: Record<string, number> = {};
   const providerNutrientUnitsByLabel: Record<string, string> = {};
+  const providerNutrientStandardByLabel: Record<string, string> = {};
+  const reportedIds = new Set<number>();
   for (const n of food.foodNutrients || []) {
-    const id = n.nutrientId ?? n.nutrient?.id;
-    const value = n.value ?? n.amount ?? 0;
+    const id = resolveUsdaNutrientId(n);
+    const value = n.value ?? n.amount;
+    // A row without an amount is unknown, not 0: leaving it out keeps the
+    // nullable Nutri-Score inputs null.
+    if (value === undefined || value === null) continue;
     if (id !== undefined && id !== null) {
       nutrients[id] = value;
+      reportedIds.add(id);
     }
     const rawName = (n.nutrient?.name ?? n.nutrientName)?.trim();
     if (rawName) {
@@ -319,8 +450,21 @@ function mapUsdaBarcodeProduct(food: UsdaFood) {
       if (unit) {
         providerNutrientUnitsByLabel[rawName] = normalizeNutrientUnit(unit);
       }
+      const standardField =
+        id !== undefined && id !== null
+          ? USDA_STANDARD_FIELD_BY_ID[id]
+          : undefined;
+      if (standardField)
+        providerNutrientStandardByLabel[rawName] = standardField;
     }
   }
+  const hasCaloriesPresent =
+    reportedIds.has(1008) || reportedIds.has(2047) || reportedIds.has(2048);
+  const hasCoreNutritionPresent =
+    hasCaloriesPresent &&
+    reportedIds.has(1003) &&
+    reportedIds.has(1005) &&
+    reportedIds.has(1004);
 
   const variantsMap = new Map();
 
@@ -353,13 +497,15 @@ function mapUsdaBarcodeProduct(food: UsdaFood) {
         protein: Math.round((nutrients[1003] || 0) * scale * 10) / 10,
         carbs: Math.round((nutrients[1005] || 0) * scale * 10) / 10,
         fat: Math.round((nutrients[1004] || 0) * scale * 10) / 10,
-        saturated_fat: Math.round((nutrients[1258] || 0) * scale * 10) / 10,
+        // Nutri-Score inputs: a nutrient USDA omits stays null, so no grade is
+        // computed from an invented 0.
+        saturated_fat: scaledOrNull(nutrients[1258], scale, 10),
         trans_fat: Math.round((nutrients[1257] || 0) * scale * 10) / 10,
         cholesterol: Math.round((nutrients[1253] || 0) * scale),
-        sodium: Math.round((nutrients[1093] || 0) * scale),
+        sodium: scaledOrNull(nutrients[1093], scale, 1),
         potassium: Math.round((nutrients[1092] || 0) * scale),
         dietary_fiber: Math.round((nutrients[1079] || 0) * scale * 10) / 10,
-        sugars: Math.round((nutrients[2000] || 0) * scale * 10) / 10,
+        sugars: scaledOrNull(nutrients[2000], scale, 10),
         calcium: Math.round((nutrients[1087] || 0) * scale),
         iron: Math.round((nutrients[1089] || 0) * scale * 10) / 10,
         polyunsaturated_fat:
@@ -386,11 +532,15 @@ function mapUsdaBarcodeProduct(food: UsdaFood) {
         water_ml: Math.round((nutrients[1051] || 0) * scale * 10) / 10,
         // FDC nutrient id 1018 = Alcohol, ethyl, reported in grams/100g.
         alcohol_g: Math.round((nutrients[1018] || 0) * scale * 10) / 10,
+        // FDC nutrient id 1235 = Sugars, added (g/100g). Absent stays null:
+        // unknown is not zero for the Nutri-Score added-sugar warnings.
+        added_sugars: scaledOrNull(nutrients[1235], scale, 10),
         provider_nutrients: scaleProviderNutrients(
           providerNutrientsByLabel,
           scale
         ),
         provider_nutrient_units: providerNutrientUnitsByLabel,
+        provider_nutrient_standard: providerNutrientStandardByLabel,
         is_default,
       });
     }
@@ -541,6 +691,8 @@ function mapUsdaBarcodeProduct(food: UsdaFood) {
     provider_external_id: String(food.fdcId),
     provider_type: 'usda',
     is_custom: false,
+    has_core_nutrition: hasCoreNutritionPresent,
+    has_calories: hasCaloriesPresent,
     default_variant: defaultVariant,
     variants: mappedVariants,
   };
