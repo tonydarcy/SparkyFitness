@@ -6,14 +6,21 @@ import { z } from 'zod';
 import {
   CALORIE_CYCLING_MAX_OFFSET,
   CALORIE_CYCLING_MODES,
+  CALORIE_BURN_DEDUP_MODES,
   CHART_SCALE_MODES,
+  FRONT_OF_PACK_REGIONS,
+  FRONT_OF_PACK_WARNINGS,
   MAX_CALORIE_SAFETY_FLOOR,
   MIN_CALORIE_SAFETY_FLOOR,
+  NUTRI_SCORE_CATEGORIES,
   recipeImportSaveRequestSchema,
   recipeImportSuggestionRequestSchema,
   recipeImportSyncPreviewSchema,
   recipeImportSyncRequestSchema,
   recipeImportSavedMappingsResponseSchema,
+  activeFoodSourceSyncResponseSchema,
+  createFoodSourceSyncRequestSchema,
+  foodSourceSyncJobResponseSchema,
   MAX_GOAL_MODE_WEEKLY_CHANGE_KG,
 } from '@workspace/shared';
 
@@ -26,6 +33,90 @@ const swaggerScanPaths = [
   path.join(__dirname, '../models/**/*.js').replace(/\\/g, '/'),
   path.join(__dirname, '../SparkyFitnessServer.js').replace(/\\/g, '/'),
 ];
+
+const mealEntryProperties = {
+  meal_template_id: {
+    nullable: true,
+    type: 'string',
+    format: 'uuid',
+    description: 'The ID of the meal template used for this entry, if any.',
+  },
+  meal_type: {
+    type: 'string',
+    description: 'The type of meal (e.g., "Breakfast", "Lunch", "Dinner").',
+  },
+  meal_type_id: {
+    type: 'string',
+    format: 'uuid',
+    description: 'The ID of the meal type.',
+  },
+  entry_date: {
+    type: 'string',
+    format: 'date',
+    description: 'The date of the food entry meal (YYYY-MM-DD).',
+  },
+  name: {
+    type: 'string',
+    description: 'The name of the food entry meal.',
+  },
+  description: {
+    type: 'string',
+    description: 'A description of the food entry meal.',
+  },
+  quantity: {
+    type: 'number',
+    description: 'The total quantity of the meal.',
+  },
+  unit: {
+    type: 'string',
+    description: 'The unit of measurement for the meal.',
+  },
+  entry_time: {
+    type: 'string',
+    nullable: true,
+    description: 'Time eaten (HH:MM).',
+  },
+  notes: { type: 'string', nullable: true },
+  entry_total_servings: {
+    type: 'number',
+    nullable: true,
+    minimum: 0,
+    exclusiveMinimum: true,
+  },
+};
+const mealIngredientProperties = {
+  quantity: { type: 'number' },
+  unit: { type: 'string' },
+  variant_id: { type: 'string', format: 'uuid', nullable: true },
+  food_name: { type: 'string' },
+  serving_size: { type: 'number', minimum: 0, exclusiveMinimum: true },
+  serving_unit: { type: 'string' },
+  calories: { type: 'number', minimum: 0 },
+};
+const mealFoodId = { type: 'string', format: 'uuid' };
+const loggedMealProperties = {
+  ...mealEntryProperties,
+  foods: {
+    type: 'array',
+    description:
+      'A detached food needs its saved food_name, serving_size and calories when editing.',
+    items: {
+      type: 'object',
+      properties: {
+        ...mealIngredientProperties,
+        food_id: { ...mealFoodId, nullable: true },
+        food_entry_id: {
+          type: 'string',
+          format: 'uuid',
+          nullable: true,
+          description:
+            'Return the component row ID when editing an ingredient, including a rename. Send null for a new or replacement ingredient. Older clients may omit this field.',
+        },
+      },
+      required: ['quantity', 'unit'],
+    },
+  },
+};
 
 const options = {
   definition: {
@@ -81,6 +172,21 @@ const options = {
         RecipeImportSuggestionRequest: z.toJSONSchema(
           recipeImportSuggestionRequestSchema,
           { target: 'openapi-3.0', io: 'input' }
+        ),
+        FoodSourceSyncCreateRequest: z.toJSONSchema(
+          createFoodSourceSyncRequestSchema,
+          { target: 'openapi-3.0', io: 'input' }
+        ),
+        FoodSourceSyncJobResponse: z.toJSONSchema(
+          foodSourceSyncJobResponseSchema,
+          {
+            target: 'openapi-3.0',
+            io: 'output',
+          }
+        ),
+        ActiveFoodSourceSyncResponse: z.toJSONSchema(
+          activeFoodSourceSyncResponseSchema,
+          { target: 'openapi-3.0', io: 'output' }
         ),
         LabMarker: {
           type: 'object',
@@ -563,6 +669,61 @@ const options = {
               type: 'boolean',
               description: 'Indicates if the food is marked for quick access.',
             },
+            nutri_score_category: {
+              type: 'string',
+              nullable: true,
+              enum: [...NUTRI_SCORE_CATEGORIES],
+              description:
+                'Nutri-Score table used for this food. Null is scored with the general table. Editable by the user; Open Food Facts imports set it from the product categories.',
+            },
+            fruit_veg_legume_percent: {
+              type: 'number',
+              nullable: true,
+              minimum: 0,
+              maximum: 100,
+              description:
+                'Share of fruit, vegetables and legumes used by Nutri-Score. Null is scored as 0.',
+            },
+            provider_nutriscore_grade: {
+              type: 'string',
+              nullable: true,
+              enum: ['a', 'b', 'c', 'd', 'e'],
+              readOnly: true,
+              description:
+                'Nutri-Score grade published by Open Food Facts; preferred over the computed grade. Set only by the Open Food Facts import path: create and update requests never store a client-sent value.',
+            },
+            health_score: {
+              type: 'object',
+              readOnly: true,
+              description:
+                'Computed on read. nutri_score is null when the default serving has no weight/volume basis; warnings lists the front-of-pack "high in" warnings for every supported region.',
+              properties: {
+                nutri_score: {
+                  type: 'object',
+                  nullable: true,
+                  properties: {
+                    grade: { type: 'string', enum: ['a', 'b', 'c', 'd', 'e'] },
+                    score: { type: 'integer', nullable: true },
+                    source: { type: 'string', enum: ['provider', 'computed'] },
+                  },
+                },
+                warnings: {
+                  type: 'object',
+                  properties: Object.fromEntries(
+                    ['brazil', 'chile', 'mexico'].map((region) => [
+                      region,
+                      {
+                        type: 'array',
+                        items: {
+                          type: 'string',
+                          enum: [...FRONT_OF_PACK_WARNINGS],
+                        },
+                      },
+                    ])
+                  ),
+                },
+              },
+            },
             created_at: {
               type: 'string',
               format: 'date-time',
@@ -600,6 +761,57 @@ const options = {
           },
           required: ['id', 'food_id', 'serving_size', 'data'],
         },
+        FoodEntryMealCreate: {
+          type: 'object',
+          properties: {
+            ...mealEntryProperties,
+            user_id: {
+              type: 'string',
+              format: 'uuid',
+              description: 'The ID of the user who owns the food entry meal.',
+            },
+            foods: {
+              type: 'array',
+              description:
+                'If omitted, ingredients come from the meal template.',
+              items: {
+                oneOf: [
+                  {
+                    type: 'object',
+                    properties: {
+                      ...mealIngredientProperties,
+                      item_type: { type: 'string', enum: ['food'] },
+                      food_id: mealFoodId,
+                    },
+                    required: ['food_id', 'quantity', 'unit'],
+                  },
+                  {
+                    type: 'object',
+                    description:
+                      'A nested meal can use its snapshot if the child meal was deleted.',
+                    properties: {
+                      ...mealIngredientProperties,
+                      item_type: { type: 'string', enum: ['meal'] },
+                      child_meal_id: {
+                        type: 'string',
+                        format: 'uuid',
+                        nullable: true,
+                      },
+                    },
+                    required: ['item_type', 'quantity', 'unit'],
+                  },
+                ],
+              },
+            },
+          },
+          required: ['entry_date'],
+        },
+        FoodEntryMealUpdate: {
+          type: 'object',
+          description:
+            'Include foods when changing the meal portion, date or meal type. Metadata-only edits can omit foods.',
+          properties: loggedMealProperties,
+        },
         FoodEntryMeal: {
           type: 'object',
           properties: {
@@ -613,66 +825,7 @@ const options = {
               format: 'uuid',
               description: 'The ID of the user who owns the food entry meal.',
             },
-            meal_template_id: {
-              type: 'string',
-              format: 'uuid',
-              description:
-                'The ID of the meal template used for this entry, if any.',
-            },
-            meal_type: {
-              type: 'string',
-              description:
-                'The type of meal (e.g., "Breakfast", "Lunch", "Dinner").',
-            },
-            meal_type_id: {
-              type: 'string',
-              format: 'uuid',
-              description: 'The ID of the meal type.',
-            },
-            entry_date: {
-              type: 'string',
-              format: 'date',
-              description: 'The date of the food entry meal (YYYY-MM-DD).',
-            },
-            name: {
-              type: 'string',
-              description: 'The name of the food entry meal.',
-            },
-            description: {
-              type: 'string',
-              description: 'A description of the food entry meal.',
-            },
-            foods: {
-              type: 'array',
-              items: {
-                type: 'object',
-                properties: {
-                  food_id: {
-                    type: 'string',
-                    format: 'uuid',
-                    description: 'The ID of the food item.',
-                  },
-                  quantity: {
-                    type: 'number',
-                    description: 'The quantity of the food item.',
-                  },
-                  unit: {
-                    type: 'string',
-                    description: 'The unit of measurement for the food item.',
-                  },
-                },
-                required: ['food_id', 'quantity', 'unit'],
-              },
-              description: 'A list of food items included in the meal.',
-            },
-            quantity: {
-              type: 'number',
-              description: 'The total quantity of the meal.',
-            },
-            unit: {
-              type: 'string',
-              description: 'The unit of measurement for the meal.',
-            },
+            ...loggedMealProperties,
             created_at: {
               type: 'string',
               format: 'date-time',
@@ -1250,7 +1403,7 @@ const options = {
                     minimum: 1,
                     maximum: 50,
                     description:
-                      'Percent taken off the weight on a deload, rounded down to a loadable weight. Null = 10.',
+                      'Percent taken off the weight on a deload, rounded down to a loadable weight. Null = 10 (5 for double progression).',
                   },
                   amrap_bonus_reps: {
                     type: 'integer',
@@ -1268,6 +1421,22 @@ const options = {
                     maximum: 5,
                     description:
                       'Multiple of the increment the AMRAP bonus adds. Null = 2.',
+                  },
+                  rep_range_min: {
+                    type: 'integer',
+                    nullable: true,
+                    minimum: 1,
+                    maximum: 100,
+                    description:
+                      'Double progression only: bottom of the rep range; rep_goal is the top (null = 12). Null = 8.',
+                  },
+                  rep_step: {
+                    type: 'integer',
+                    nullable: true,
+                    minimum: 1,
+                    maximum: 10,
+                    description:
+                      'Double progression only: reps each working set goes up by per session. Null = 1.',
                   },
                   sets: {
                     type: 'array',
@@ -1732,11 +1901,58 @@ const options = {
               description:
                 'One raw percentage per weekday, index 0 = Sunday. The server scales the pattern so the week totals the daily goal x 7 while that goal is steady, keeps cycled days at or above the safety floor, and moves carbs (fat only once a low day uses up all of its carbs). When the daily goal is already at or below the safety floor (or the floor is disabled and the pattern is even), every day stays at the daily goal.',
             },
+            exercise_macro_split_mode: {
+              type: 'string',
+              enum: ['goal', 'custom'],
+              description:
+                'How calories earned back from exercise are split across the macros (#1955), used while adjust_macros_with_exercise is on: goal scales percentage macros; custom adds the grams of exercise_macro_split on top of the day’s macros.',
+            },
+            exercise_macro_split: {
+              type: 'array',
+              items: { type: 'integer', minimum: 0, maximum: 100 },
+              minItems: 3,
+              maxItems: 3,
+              description:
+                'Protein, carbs and fat percentages of the earned-back calories. Must add up to 100.',
+            },
+            breastfeeding_mode: {
+              type: 'string',
+              enum: ['off', 'exclusive', 'partial'],
+              description:
+                'Extra calories while breastfeeding (#1929). Owner only.',
+            },
+            breastfeeding_baby_birth_date: {
+              type: 'string',
+              format: 'date',
+              nullable: true,
+              description:
+                'Birth date the extra calories are worked out from. Owner only; never in goal or summary responses.',
+            },
+            breastfeeding_kcal_override: {
+              type: 'integer',
+              minimum: 0,
+              maximum: 1500,
+              nullable: true,
+              description:
+                'Own number of extra kcal per day instead of the calculated one. Owner only.',
+            },
             chart_scale_mode: {
               type: 'string',
               enum: [...CHART_SCALE_MODES],
               description:
                 'Date-axis layout for report charts. Time spaces points by elapsed time so gaps stay visible; point spaces entries evenly.',
+            },
+            calorie_burn_dedup_mode: {
+              type: 'string',
+              enum: [...CALORIE_BURN_DEDUP_MODES],
+              description:
+                'Which source counts when a SparkyFitness-logged workout and a synced wearable workout overlap: off (default, both count), prefer_wearable or prefer_sparky.',
+            },
+            front_of_pack_region: {
+              type: 'string',
+              enum: [...FRONT_OF_PACK_REGIONS],
+              description:
+                'Which regional front-of-pack warning set food views show: none, Brazil (ANVISA), Chile or Mexico. Food responses carry every region in health_score.warnings; this only picks the one displayed.',
             },
             food_search_all_providers_default: {
               type: 'boolean',
@@ -2137,6 +2353,43 @@ const options = {
               type: 'array',
               items: { $ref: '#/components/schemas/MatchedCourseGroup' },
             },
+          },
+        },
+        BestEffortsResponse: {
+          type: 'object',
+          required: ['efforts', 'runsAnalyzed', 'truncated'],
+          properties: {
+            efforts: {
+              type: 'array',
+              items: {
+                type: 'object',
+                required: [
+                  'id',
+                  'distanceMeters',
+                  'seconds',
+                  'activityId',
+                  'activityName',
+                  'achievedAt',
+                  'startMeters',
+                  'endMeters',
+                ],
+                properties: {
+                  id: {
+                    type: 'string',
+                    enum: ['1k', '1mi', '5k', '10k', 'half_marathon'],
+                  },
+                  distanceMeters: { type: 'number' },
+                  seconds: { type: 'number' },
+                  activityId: { type: 'string' },
+                  activityName: { type: 'string' },
+                  achievedAt: { type: 'string', description: 'YYYY-MM-DD' },
+                  startMeters: { type: 'number' },
+                  endMeters: { type: 'number' },
+                },
+              },
+            },
+            runsAnalyzed: { type: 'number' },
+            truncated: { type: 'boolean' },
           },
         },
       },

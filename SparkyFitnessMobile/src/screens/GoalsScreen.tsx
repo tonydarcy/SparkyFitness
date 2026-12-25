@@ -12,6 +12,7 @@ import { formatLocalizedNumber } from '../localization';
 import FormInput from '../components/FormInput';
 import FormScreenChrome from '../components/FormScreenChrome';
 import GoalPresetsSection from '../components/GoalPresetsSection';
+import BodyFatGoalCard from '../components/BodyFatGoalCard';
 import GoalWeightSection from '../components/GoalWeightSection';
 import WeeklyGoalPlansSection from '../components/WeeklyGoalPlansSection';
 import MealDistributionEditor from '../components/MealDistributionEditor';
@@ -27,6 +28,17 @@ import {
 } from '../hooks';
 import type { MealType } from '../types/mealTypes';
 import { useLatestMeasurementsOnOrBefore } from '../hooks/useMeasurements';
+import { useSetTargetBodyFat, useSetTargetWeight } from '../hooks/useProfile';
+import { useGoalWeightDraft } from '../hooks/useGoalWeightDraft';
+import {
+  BODY_FAT_GOAL_MAX_PERCENT,
+  BODY_FAT_GOAL_MIN_PERCENT,
+  parseBodyFatGoal,
+} from '@workspace/shared';
+import {
+  bodyFatGoalSave,
+  isBodyFatDraftInvalid,
+} from '../utils/bodyFatGoalDraft';
 import { useCustomNutrients } from '../hooks/useCustomNutrients';
 import {
   useAdjustedDailyGoal,
@@ -60,6 +72,7 @@ import {
   isMenstruationStatus,
   MACRO_KCAL_PER_GRAM,
   MACRO_KEYS,
+  macroCalorieMismatch,
   macroModeOf,
   resolveMacroGrams,
   type AlgorithmBundle,
@@ -67,6 +80,8 @@ import {
   type MacroMode,
   type UserNutrientData,
   normalizeEnergyUnit,
+  toDisplayCarbs,
+  toStoredTotalCarbs,
 } from '@workspace/shared';
 import type { DailyGoals, GoalPreset } from '../types/goals';
 import {
@@ -86,6 +101,7 @@ import {
   weightToKg,
 } from '../utils/unitConversions';
 import { energyUnitLabel, roundedEnergy } from '../utils/energyUnit';
+import { draftToNullableGoal, nullableGoalToDraft } from '../utils/goalDrafts';
 import EnergyFormInput from '../components/EnergyFormInput';
 
 type GoalsScreenProps = RootStackScreenProps<'Goals'>;
@@ -109,7 +125,8 @@ type NutrientGoalField =
   | 'calcium'
   | 'iron'
   | 'caffeine_mg'
-  | 'alcohol_g';
+  | 'alcohol_g'
+  | 'added_sugars';
 
 type OtherGoalField =
   | 'water_goal_ml'
@@ -142,6 +159,7 @@ const OTHER_NUTRIENT_FIELDS: NutrientGoalField[] = [
   'iron',
   'caffeine_mg',
   'alcohol_g',
+  'added_sugars',
 ];
 
 const OTHER_FIELDS: OtherGoalField[] = [
@@ -195,22 +213,34 @@ const toMacroModeDrafts = (goals: DailyGoals): Record<MacroKey, string> => ({
 
 const toDrafts = (
   goals: DailyGoals,
-  waterUnit: string
+  waterUnit: string,
+  useNetCarbs = false
 ): Record<GoalField, string> => {
   const drafts = Object.fromEntries(
-    ALL_FIELDS.map((field) => [
-      field,
-      formatGoalDraft(
-        goals[field],
-        field === 'protein' || field === 'carbs' || field === 'fat' ? 1 : 2
-      ),
-    ])
+    ALL_FIELDS.map((field) => {
+      const rawVal = goals[field];
+      const val =
+        field === 'carbs' &&
+        useNetCarbs &&
+        rawVal !== null &&
+        rawVal !== undefined
+          ? toDisplayCarbs(rawVal, goals.dietary_fiber ?? 0, 'excluding_fiber')
+          : rawVal;
+      return [
+        field,
+        formatGoalDraft(
+          val,
+          field === 'protein' || field === 'carbs' || field === 'fat' ? 1 : 2
+        ),
+      ];
+    })
   ) as Record<GoalField, string>;
   // Water is stored in ml; the field is edited in the user's water unit.
   drafts.water_goal_ml = formatGoalDraft(
     volumeFromMl(goals.water_goal_ml ?? 0, waterUnit),
     2
   );
+  drafts.added_sugars = nullableGoalToDraft(goals.added_sugars);
   return drafts;
 };
 
@@ -331,7 +361,7 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
   const { saveGoals, isPending: isSavingGoals } = useSaveGoalsMutation();
   const saveDirections = useSaveNutrientGoalPreferences();
   const [isSavingDirections, setIsSavingDirections] = useState(false);
-  const isPending = isSavingGoals || isSavingDirections;
+  const isPendingGoals = isSavingGoals || isSavingDirections;
   const [initialDirections] = useState(() =>
     directions ? toDirectionDrafts(directions) : {}
   );
@@ -366,7 +396,25 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
   const weightUnit: 'kg' | 'lbs' =
     preferences?.default_weight_unit === 'lbs' ? 'lbs' : 'kg';
   const energyUnit = normalizeEnergyUnit(preferences?.energy_unit);
+  const useNetCarbs =
+    preferences?.carb_display_basis === 'excluding_fiber' ||
+    preferences?.show_net_carbs === true;
   const { profile } = useProfile();
+  const { mutateAsync: saveTargetBodyFat, isPending: isSavingBodyFat } =
+    useSetTargetBodyFat();
+  // The body fat goal lives on the profile, not the goal row. `null` while
+  // untouched, so a profile that loads after the form still shows.
+  const savedBodyFat = parseBodyFatGoal(profile?.target_body_fat_percentage);
+  const savedBodyFatText =
+    savedBodyFat === null
+      ? ''
+      : formatLocalizedNumber(savedBodyFat, { maximumFractionDigits: 1 });
+  const [bodyFatDraft, setBodyFatDraft] = useState<string | null>(null);
+  const goalWeight = useGoalWeightDraft();
+  const { saveTargetWeight, isSaving: isSavingWeight } = useSetTargetWeight();
+  const isPending = isPendingGoals || isSavingBodyFat || isSavingWeight;
+  const bodyFatText = bodyFatDraft ?? savedBodyFatText;
+  const bodyFatInvalid = isBodyFatDraftInvalid(bodyFatDraft);
   const { latestMeasurements } = useLatestMeasurementsOnOrBefore({ date });
   const latestWeightKg =
     Number(latestMeasurements?.weight) > 0
@@ -374,7 +422,7 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
       : null;
   const [base, setBase] = useState(goals);
   const [initialDrafts, setInitialDrafts] = useState(() =>
-    toDrafts(goals, waterUnit)
+    toDrafts(goals, waterUnit, useNetCarbs)
   );
   const [drafts, setDrafts] = useState(initialDrafts);
   const [macroModes, setMacroModes] = useState<Record<MacroKey, MacroMode>>(
@@ -540,7 +588,10 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
 
   const nutrientLabel = (field: NutrientGoalField) => {
     const unit = NUTRIENT_META[field]?.unit;
-    const label = getNutrientLabel(t, field);
+    const label =
+      field === 'carbs' && useNetCarbs
+        ? t('nutrients.netCarbs', { defaultValue: 'Net Carbs' })
+        : getNutrientLabel(t, field);
     return unit ? `${label} (${unit})` : label;
   };
 
@@ -616,6 +667,20 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
       // Leave untouched fields exactly as the server returned them, so an
       // unset goal (null/absent) is not saved back as 0.
       if (drafts[field] === initialDrafts[field]) continue;
+      if (field === 'added_sugars') {
+        const ceiling = draftToNullableGoal(drafts[field]);
+        if (ceiling !== null && (!Number.isFinite(ceiling) || ceiling < 0)) {
+          Toast.show({
+            type: 'error',
+            text1: t('goals.invalidValue', {
+              defaultValue: 'Enter a valid number for every goal.',
+            }),
+          });
+          return null;
+        }
+        next.added_sugars = ceiling;
+        continue;
+      }
       const value = parseDraft(drafts[field]);
       if (!Number.isFinite(value) || value < 0) {
         Toast.show({
@@ -627,12 +692,18 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
         return null;
       }
       // water_goal_ml and target_steps are integer columns on the server.
+      const parsedFiber = parseDraft(drafts.dietary_fiber);
+      const fiberForCarbs = Number.isFinite(parsedFiber)
+        ? parsedFiber
+        : (base.dietary_fiber ?? 0);
       next[field] =
         field === 'water_goal_ml'
           ? Math.round(volumeToMl(value, waterUnit))
           : field === 'target_steps'
             ? Math.round(value)
-            : value;
+            : field === 'carbs' && useNetCarbs
+              ? toStoredTotalCarbs(value, fiberForCarbs, 'excluding_fiber')
+              : value;
     }
     for (const [name, text] of Object.entries(customDrafts)) {
       if (text === (initialCustomDrafts[name] ?? '')) continue;
@@ -763,6 +834,7 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
 
     return next;
   }, [
+    useNetCarbs,
     base,
     drafts,
     initialDrafts,
@@ -852,8 +924,46 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
         });
       }
     }
+    // Only an edited field is saved: unchanged, it keeps the stored goal.
+    const bodyFatUpdate = bodyFatGoalSave(bodyFatDraft, savedBodyFat);
+    if (bodyFatUpdate.kind === 'invalid') {
+      Toast.show({
+        type: 'error',
+        text1: t('goals.bodyFat.invalid', {
+          defaultValue: 'Enter a body fat goal from {{min}}% to {{max}}%.',
+          min: BODY_FAT_GOAL_MIN_PERCENT,
+          max: BODY_FAT_GOAL_MAX_PERCENT,
+        }),
+      });
+      return;
+    }
+    // The goal weight and its date, checked before anything is written.
+    const weightUpdate = goalWeight.buildSave();
+    if (weightUpdate.kind === 'invalid') {
+      Toast.show({
+        type: 'error',
+        text1:
+          weightUpdate.reason === 'date-without-weight'
+            ? t('goals.goalWeight.dateNeedsWeight', {
+                defaultValue: 'Enter a goal weight to go with the target date.',
+              })
+            : t('goals.goalWeight.invalid', {
+                defaultValue: 'Enter a weight above zero.',
+              }),
+      });
+      return;
+    }
     try {
       await saveGoals({ date, goals: next, cascade: true });
+      if (weightUpdate.kind === 'save') {
+        await saveTargetWeight({
+          targetWeightKg: weightUpdate.targetWeightKg,
+          targetDate: weightUpdate.targetDate,
+        });
+      }
+      if (bodyFatUpdate.kind === 'save') {
+        await saveTargetBodyFat(bodyFatUpdate.value);
+      }
       if (directionUpdates.length > 0) {
         setIsSavingDirections(true);
         try {
@@ -883,6 +993,11 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
     initialDirections,
     saveDirections,
     saveGoals,
+    bodyFatDraft,
+    savedBodyFat,
+    saveTargetBodyFat,
+    goalWeight,
+    saveTargetWeight,
     onDone,
     t,
   ]);
@@ -929,7 +1044,7 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
     nextBase.custom_meal_percentages =
       Object.keys(custom).length > 0 ? custom : undefined;
 
-    const nextDrafts = toDrafts(nextBase, waterUnit);
+    const nextDrafts = toDrafts(nextBase, waterUnit, useNetCarbs);
     const nextCustomDrafts = toCustomDrafts(nextBase);
     const nextMeals: MealPercentages = Object.fromEntries(
       meals.map(({ key }) => [key, getMealPercentage(nextBase, key)])
@@ -1089,11 +1204,18 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
     const currentVal = parseDraft(
       prevMode === 'grams' ? drafts[macro] : macroModeDrafts[macro]
     );
-    const currentGrams = Number.isFinite(currentVal)
+    const effectiveInputVal =
+      prevMode === 'grams' &&
+      macro === 'carbs' &&
+      useNetCarbs &&
+      Number.isFinite(currentVal)
+        ? toStoredTotalCarbs(currentVal, fiberNum, 'excluding_fiber')
+        : currentVal;
+    const currentGrams = Number.isFinite(effectiveInputVal)
       ? resolveMacroGrams({
           macro,
           mode: prevMode,
-          value: currentVal,
+          value: effectiveInputVal,
           calories: cal,
           dietaryFiber: fiberNum,
           referenceWeightKg: parsedRefWeightKg,
@@ -1103,7 +1225,11 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
 
     setMacroModes((prev) => ({ ...prev, [macro]: nextMode }));
     if (nextMode === 'grams') {
-      setDrafts((prev) => ({ ...prev, [macro]: String(currentGrams) }));
+      const displayGrams =
+        macro === 'carbs' && useNetCarbs
+          ? toDisplayCarbs(currentGrams, fiberNum, 'excluding_fiber')
+          : currentGrams;
+      setDrafts((prev) => ({ ...prev, [macro]: String(displayGrams) }));
     } else if (nextMode === 'percentage') {
       const macroCal = Math.max(0, cal - fiberNum * 2);
       const est =
@@ -1320,6 +1446,60 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
         t('goals.sections.macros', { defaultValue: 'Calories & macros' })
       )}
       {renderFields(MACRO_FIELDS)}
+      {(() => {
+        const rawCal = parseDraft(drafts.calories);
+        const caloriesKcal = Number.isFinite(rawCal)
+          ? energyUnit === 'kJ'
+            ? rawCal / 4.184
+            : rawCal
+          : 0;
+        const macroGrams = (m: 'protein' | 'carbs' | 'fat') => {
+          const mode = macroModes[m];
+          const val =
+            mode === 'grams'
+              ? parseDraft(drafts[m])
+              : parseDraft(macroModeDrafts[m]);
+          const fiberVal = parseDraft(drafts.dietary_fiber);
+          const effectiveVal =
+            mode === 'grams' &&
+            m === 'carbs' &&
+            useNetCarbs &&
+            Number.isFinite(val)
+              ? toStoredTotalCarbs(
+                  val,
+                  Number.isFinite(fiberVal) ? fiberVal : 0,
+                  'excluding_fiber'
+                )
+              : val;
+          return resolveMacroGrams({
+            macro: m,
+            mode,
+            value: Number.isFinite(effectiveVal) ? effectiveVal : 0,
+            calories: caloriesKcal,
+            referenceWeightKg: latestWeightKg,
+          });
+        };
+        const p = macroGrams('protein');
+        const c = macroGrams('carbs');
+        const f = macroGrams('fat');
+        const mismatch = macroCalorieMismatch({
+          calories: caloriesKcal > 0 ? caloriesKcal : null,
+          protein: p > 0 ? p : null,
+          carbs: c > 0 ? c : null,
+          fat: f > 0 ? f : null,
+        });
+        if (!mismatch) return null;
+        return (
+          <Text className="text-xs text-amber-600 dark:text-amber-400">
+            {t('goals.macroCalorieMismatch', {
+              defaultValue:
+                'Calories do not match macros (~{{expected}} {{unit}}).',
+              expected: roundedEnergy(mismatch.expectedKcal, energyUnit),
+              unit: energyUnitLabel(energyUnit, t),
+            })}
+          </Text>
+        );
+      })()}
       {MACRO_KEYS.some((m) => macroModes[m] === 'g_per_kg') && (
         <View className="gap-2 rounded-xl border border-border bg-surface p-3">
           <View className="flex-row items-center justify-between gap-2">
@@ -1462,7 +1642,16 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
           {sectionTitle(
             t('goals.sections.goalWeight', { defaultValue: 'Goal weight' })
           )}
-          <GoalWeightSection />
+          <GoalWeightSection draft={goalWeight} disabled={isPending} />
+          {sectionTitle(
+            t('goals.sections.bodyFat', { defaultValue: 'Body fat goal' })
+          )}
+          <BodyFatGoalCard
+            value={bodyFatText}
+            onChange={setBodyFatDraft}
+            invalid={bodyFatInvalid}
+            disabled={isPending}
+          />
           {sectionTitle(
             t('goals.sections.presets', { defaultValue: 'Goal presets' })
           )}

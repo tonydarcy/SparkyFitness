@@ -513,6 +513,7 @@ const PasskeySettingsScreen: React.FC<PasskeySettingsScreenProps> = () => {
 
       {/* Name Passkey Modal */}
       <Modal
+        supportedOrientations={['portrait', 'landscape']}
         visible={modalVisible}
         transparent
         animationType="fade"
@@ -567,7 +568,6 @@ const PasskeySettingsScreen: React.FC<PasskeySettingsScreenProps> = () => {
                   variant="primary"
                   onPress={handleAddPasskey}
                   className="flex-1 py-2.5"
-                  style={{ backgroundColor: accentPrimary }}
                 >
                   {t('common.continue', { defaultValue: 'Continue' })}
                 </Button>

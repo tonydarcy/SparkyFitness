@@ -86,6 +86,8 @@ import type { NativeStackHeaderItemMenu } from '@react-navigation/native-stack';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { ALL_PROVIDERS_VALUE } from '../constants/foodProviders';
 import { isFoodSelectionMode } from '../utils/foodPickerMode';
+import { useActiveAiServiceSetting } from '../hooks/useActiveAiServiceSetting';
+import { isFoodPhotoAvailable } from '../services/api/aiSettingsApi';
 
 type FoodSearchScreenProps = RootStackScreenProps<'FoodSearch'>;
 
@@ -126,6 +128,12 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
   const mealPlanTarget = route.params?.mealPlanTarget;
   const returnRoute = route.params?.returnRoute;
   const isMealBuilderMode = pickerMode === 'meal-builder';
+  // Saved meals are offered outside the meal builder, and inside it only when
+  // the caller asks (a meal being built links them as sub-meals). Recipe
+  // import, photo estimate and edit-logged-meal never ask.
+  const subMeals = route.params?.subMeals;
+  const excludeMealId = subMeals?.excludeMealId;
+  const offersMeals = !isMealBuilderMode || (!!subMeals && !recipeImportTarget);
   const selectionPickerMode = isFoodSelectionMode(pickerMode)
     ? pickerMode
     : undefined;
@@ -175,7 +183,7 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
   // building a meal (a meal cannot contain a meal), mirroring the typed-search
   // behaviour. Requested at the section cap so the merge with foods is not
   // starved.
-  const landingMealsEnabled = isConnected && !isMealBuilderMode;
+  const landingMealsEnabled = isConnected && offersMeals;
   const {
     recentMeals,
     isLoading: isRecentMealsLoading,
@@ -212,7 +220,9 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
     }
   }, [refetch, refetchRecentMeals, refetchTopMeals, landingMealsEnabled]);
 
-  const [searchText, setSearchText] = useState('');
+  const [searchText, setSearchText] = useState(
+    () => route.params?.initialQuery ?? ''
+  );
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [loadingFood, setLoadingFood] = useState<{
     id: string;
@@ -330,7 +340,7 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
     useMealSearch(searchText, {
       // The meals are kept on the phone too, so a saved meal can be found
       // with the server away (a saved meal can be logged offline).
-      enabled: canReadSavedFoods && !isMealBuilderMode,
+      enabled: canReadSavedFoods && offersMeals,
     });
 
   // Online provider results stream in below the local results, always fetched
@@ -531,6 +541,22 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
   const openMealAdd = useCallback(() => {
     navigation.navigate('MealAdd');
   }, [navigation]);
+
+  const aiSettingQuery = useActiveAiServiceSetting({
+    enabled: isConnected && !selectionPickerMode && !recipeImportTarget,
+    staleTime: 0,
+  });
+  const describeMealAvailable = isFoodPhotoAvailable(
+    aiSettingQuery.data ?? null
+  );
+
+  const openDescribeMeal = useCallback(() => {
+    if (recipeImportTarget || selectionPickerMode) return;
+    navigation.navigate('FoodPhotoFlow', {
+      screen: 'Describe',
+      params: { date, mealTypeId: mealTypeId ?? undefined },
+    });
+  }, [navigation, date, mealTypeId, selectionPickerMode, recipeImportTarget]);
 
   const openFoodScan = useCallback(() => {
     if (recipeImportTarget) return;
@@ -881,9 +907,18 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
     () => filterByOwnership(favoriteFoods, ownershipFilter, profile?.id),
     [favoriteFoods, ownershipFilter, profile?.id]
   );
+  // The meal being edited cannot link itself; drop it from every section.
+  const withoutExcluded = useCallback(
+    <T extends { id: string }>(meals: T[]): T[] =>
+      excludeMealId ? meals.filter((meal) => meal.id !== excludeMealId) : meals,
+    [excludeMealId]
+  );
   const filteredFavoriteMeals = useMemo(
-    () => filterByOwnership(favoriteMeals, ownershipFilter, profile?.id),
-    [favoriteMeals, ownershipFilter, profile?.id]
+    () =>
+      withoutExcluded(
+        filterByOwnership(favoriteMeals, ownershipFilter, profile?.id)
+      ),
+    [favoriteMeals, ownershipFilter, profile?.id, withoutExcluded]
   );
   const filteredRecentFoods = useMemo(
     () => filterByOwnership(recentFoods, ownershipFilter, profile?.id),
@@ -894,12 +929,18 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
     [topFoods, ownershipFilter, profile?.id]
   );
   const filteredRecentMeals = useMemo(
-    () => filterByOwnership(recentMeals, ownershipFilter, profile?.id),
-    [recentMeals, ownershipFilter, profile?.id]
+    () =>
+      withoutExcluded(
+        filterByOwnership(recentMeals, ownershipFilter, profile?.id)
+      ),
+    [recentMeals, ownershipFilter, profile?.id, withoutExcluded]
   );
   const filteredTopMeals = useMemo(
-    () => filterByOwnership(topMeals, ownershipFilter, profile?.id),
-    [topMeals, ownershipFilter, profile?.id]
+    () =>
+      withoutExcluded(
+        filterByOwnership(topMeals, ownershipFilter, profile?.id)
+      ),
+    [topMeals, ownershipFilter, profile?.id, withoutExcluded]
   );
 
   const filteredSearchResults = useMemo(
@@ -907,29 +948,28 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
     [searchResults, ownershipFilter, profile?.id]
   );
   const filteredMealResults = useMemo(
-    () => filterByOwnership(mealResults, ownershipFilter, profile?.id),
-    [mealResults, ownershipFilter, profile?.id]
+    () =>
+      withoutExcluded(
+        filterByOwnership(mealResults, ownershipFilter, profile?.id)
+      ),
+    [mealResults, ownershipFilter, profile?.id, withoutExcluded]
   );
 
   // Based on the FILTERED lists: results the ownership filter hides must still
   // produce the status row (which names the filter), not a silently blank list.
   const hasLocalResults =
     filteredSearchResults.length > 0 ||
-    (!isMealBuilderMode && filteredMealResults.length > 0);
+    (offersMeals && filteredMealResults.length > 0);
 
   // Favorites: the first landing section, starred foods and meals intermixed,
   // most recently starred first. Modelled as LandingEntry so every landing
   // section shares one row renderer and one key space.
   //
-  // Meals are withheld in meal-builder mode, matching the rest of the screen:
-  // recent/top meals and meal search are both disabled there. Not because a
-  // meal cannot contain a meal — the model supports that (item_type/
-  // child_meal_id) — but because this picker cannot yet EMIT one, and
-  // handleMealBuilderAdd rejects a 'meal' source outright. Without this gate
-  // Favorites is the only surface that offers a meal and then refuses it two
-  // screens later. Drop the gate once the picker learns to emit child_meal_id.
+  // Meals are offered only while `offersMeals` (see above): a meal being built
+  // may link saved meals, but recipe import and the other builder pickers
+  // cannot emit a linked meal, so they never list one.
   const favoriteEntries = useMemo<LandingEntry[]>(() => {
-    const selectableMeals = isMealBuilderMode ? [] : filteredFavoriteMeals;
+    const selectableMeals = offersMeals ? filteredFavoriteMeals : [];
     const tagged = [
       ...selectableMeals.map((meal) => ({
         entry: {
@@ -959,7 +999,7 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
     return tagged
       .sort((a, b) => b.favoritedAt - a.favoritedAt)
       .map((t) => t.entry);
-  }, [filteredFavoriteFoods, filteredFavoriteMeals, isMealBuilderMode]);
+  }, [filteredFavoriteFoods, filteredFavoriteMeals, offersMeals]);
 
   // One notion of "starred", shared by the landing (which excludes favorites
   // from the sections below Favorites) and the search results (which float them
@@ -1073,7 +1113,7 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
           data,
         });
       }
-      if (!isMealBuilderMode && searchMealsFavFirst.length > 0) {
+      if (offersMeals && searchMealsFavFirst.length > 0) {
         const capMeals = willShowOnline && !showAllMeals;
         const shown = capMeals
           ? searchMealsFavFirst.slice(0, LOCAL_RESULT_CAP)
@@ -1183,7 +1223,7 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
     stableLocalPending,
     searchFoodsFavFirst,
     searchMealsFavFirst,
-    isMealBuilderMode,
+    offersMeals,
     showOnlineSection,
     selectedProviderName,
     visibleOnlineResults,
@@ -1224,7 +1264,7 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
       loadingFoodId={loadingFoodId}
       ownershipFilter={ownershipFilter}
       onResetOwnershipFilter={() => setOwnershipFilter('all')}
-      isMealBuilderMode={isMealBuilderMode}
+      isMealBuilderMode={!offersMeals}
       getProviderColor={getProviderColor}
       onSelectFood={showFoodInfo}
       onSelectOnlineFood={handleExternalFoodTap}
@@ -1356,17 +1396,32 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
             <Icon name="close" size={20} color={textMuted} />
           </Button>
         ) : !recipeImportTarget ? (
-          <Button
-            variant="header"
-            onPress={openFoodScan}
-            hitSlop={8}
-            className="ml-2"
-            accessibilityLabel={t('foodSearch.accessibility.scanFood', {
-              defaultValue: 'Scan Food',
-            })}
-          >
-            <Icon name="scan" size={20} color={headerActionColor} />
-          </Button>
+          <>
+            {describeMealAvailable && !selectionPickerMode ? (
+              <Button
+                variant="header"
+                onPress={openDescribeMeal}
+                hitSlop={8}
+                className="ml-2"
+                accessibilityLabel={t('foodSearch.accessibility.describeMeal', {
+                  defaultValue: 'Describe meal',
+                })}
+              >
+                <Icon name="microphone" size={20} color={headerActionColor} />
+              </Button>
+            ) : null}
+            <Button
+              variant="header"
+              onPress={openFoodScan}
+              hitSlop={8}
+              className="ml-2"
+              accessibilityLabel={t('foodSearch.accessibility.scanFood', {
+                defaultValue: 'Scan Food',
+              })}
+            >
+              <Icon name="scan" size={20} color={headerActionColor} />
+            </Button>
+          </>
         ) : null}
       </View>
 

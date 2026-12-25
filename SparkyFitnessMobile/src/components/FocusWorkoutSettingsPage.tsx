@@ -52,6 +52,12 @@ function FocusWorkoutSettingsPage({
   const setActiveWorkoutView = useAppPreferencesStore(
     (s) => s.setActiveWorkoutView
   );
+  const celebrateRecords = useAppPreferencesStore(
+    (s) => s.focusCelebrateRecords
+  );
+  const setCelebrateRecords = useAppPreferencesStore(
+    (s) => s.setFocusCelebrateRecords
+  );
 
   const restLabel = formatRestLabel(
     defaultRestSec,
@@ -78,7 +84,7 @@ function FocusWorkoutSettingsPage({
           })}
           subtitle={t('activeWorkout.focus.settings.askEffortSubtitle', {
             defaultValue:
-              'Shows the effort sheet after Log set here and on the watch (the same setting as Watch settings). Rest still starts at Log set. The metric column is chosen in the set table.',
+              'Shows the effort sheet after Log set when the set has no effort yet, here and on the watch (the same setting as Watch settings). You can also type it next to Log set. Rest still starts at Log set. The metric column is chosen in the set table.',
           })}
           subtitleNumberOfLines={0}
           rightAccessory={
@@ -237,6 +243,28 @@ function FocusWorkoutSettingsPage({
               accessibilityLabel={t(
                 'activeWorkout.focus.settings.previousValues',
                 { defaultValue: 'Previous values' }
+              )}
+            />
+          }
+        />
+        <SettingsRow
+          title={t('activeWorkout.focus.settings.celebrateRecords', {
+            defaultValue: 'Celebrate records',
+          })}
+          subtitle={t('activeWorkout.focus.settings.celebrateRecordsSubtitle', {
+            defaultValue:
+              'Shows the full-screen New PR card when a logged set beats your best. Records are still saved and shown on the workout summary when this is off.',
+          })}
+          subtitleNumberOfLines={0}
+          rightAccessory={
+            <Switch
+              trackColor={{ true: accent }}
+              testID="focus-settings-celebrate-records"
+              value={celebrateRecords}
+              onValueChange={setCelebrateRecords}
+              accessibilityLabel={t(
+                'activeWorkout.focus.settings.celebrateRecords',
+                { defaultValue: 'Celebrate records' }
               )}
             />
           }

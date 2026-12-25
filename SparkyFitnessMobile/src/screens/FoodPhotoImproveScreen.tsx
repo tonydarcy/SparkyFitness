@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  ActionSheetIOS,
   View,
   Text,
   ActivityIndicator,
   Image,
+  Keyboard,
   Platform,
   Pressable,
   ScrollView,
@@ -37,6 +39,7 @@ import { addLog } from '../services/LogService';
 import { parseDecimalInput, DECIMAL_INPUT_REGEX } from '../utils/numericInput';
 import { mapEstimateError } from '../utils/foodPhotoEstimate';
 import { downscaleFoodPhoto } from '../utils/pickImage';
+import { closeFoodPhotoFlow } from '../utils/closeFoodPhotoFlow';
 
 type Props = FoodPhotoFlowScreenProps<'Improve'>;
 
@@ -123,14 +126,23 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
   ]) as [string, string, string];
   const { backColor } = useHeaderActionColors();
 
-  const { date, photo } = route.params;
+  const { date, photo, photos } = route.params;
   const mealTypeId = route.params.mealTypeId;
+  const scaleContext = route.params.scaleContext;
 
-  // The scan screen hands off a single photo; the user composes the rest of the
-  // image set here. Seeded from the handoff photo.
-  // `photo` is a required nav param, but guard against a restored/deep-linked
-  // route that arrives without it so the thumbnail map can't hit undefined.
-  const [images, setImages] = useState<StagedImage[]>(photo ? [photo] : []);
+  // The scan screen hands off one or more photos; the user composes the rest
+  // of the image set here.
+  const [images, setImages] = useState<StagedImage[]>(
+    photos && photos.length > 0 ? photos : photo ? [photo] : []
+  );
+  const initialPhotoUri =
+    photos && photos.length > 0 ? photos[0]?.uri : photo?.uri;
+  // AR scale belongs to the original AR capture; drop it if that photo is
+  // removed so it cannot be sent with an unrelated image.
+  const activeScaleContext =
+    scaleContext && images.some((img) => img.uri === initialPhotoUri)
+      ? scaleContext
+      : undefined;
   const sheetRef = useRef<ActionSheetRef>(null);
   // The source picked in the sheet. The picker is launched from the sheet's
   // onDismiss, never while the sheet is still closing: iOS will not present the
@@ -299,10 +311,44 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
     }
   };
 
+  const openAddPhotoPicker = () => {
+    Keyboard.dismiss();
+    if (Platform.OS === 'ios') {
+      const cancelIndex = 2;
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          title: t('foodPhotoImprove.addAnotherImage', {
+            defaultValue: 'Add another image',
+          }),
+          options: [
+            t('foodPhotoImprove.takePhoto', { defaultValue: 'Take photo' }),
+            t('foodPhotoImprove.chooseFromLibrary', {
+              defaultValue: 'Choose from library',
+            }),
+            t('common.cancel', { defaultValue: 'Cancel' }),
+          ],
+          cancelButtonIndex: cancelIndex,
+        },
+        (buttonIndex) => {
+          if (buttonIndex === 0) void addFromCamera();
+          else if (buttonIndex === 1) void addFromLibrary();
+        }
+      );
+      return;
+    }
+    sheetRef.current?.present();
+  };
+
   const selectSource = (source: 'camera' | 'library') => {
     if (pendingSourceRef.current || pickerLock.current) return;
     pendingSourceRef.current = source;
     sheetRef.current?.dismiss();
+    // Fallback in case ActionSheet onDismiss does not fire on a platform.
+    setTimeout(() => {
+      if (pendingSourceRef.current === source) {
+        handleSheetDismiss();
+      }
+    }, 450);
   };
 
   const handleSheetDismiss = () => {
@@ -418,6 +464,7 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
         description: payloadDescription,
         totalWeight: payloadWeight,
         weightUnit: payloadWeight !== undefined ? weightUnit : undefined,
+        scaleContext: activeScaleContext,
         signal: controller.signal,
       },
       {
@@ -431,6 +478,7 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
               description: payloadDescription,
               totalWeight: payloadWeight,
               weightUnit: payloadWeight !== undefined ? weightUnit : undefined,
+              scaleContext: activeScaleContext,
             },
             mealTypeId: mealTypeId ?? undefined,
           });
@@ -525,7 +573,7 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
                 mealTypeId: mealTypeId ?? undefined,
               });
             } else {
-              parent?.popToTop();
+              closeFoodPhotoFlow(parent);
             }
           }
         },
@@ -560,9 +608,11 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
         <Button
           variant="ghost"
           onPress={() =>
-            navigation
-              .getParent<NativeStackNavigationProp<RootStackParamList>>()
-              ?.popToTop()
+            closeFoodPhotoFlow(
+              navigation.getParent<
+                NativeStackNavigationProp<RootStackParamList>
+              >()
+            )
           }
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           className="z-10 p-0"
@@ -622,7 +672,7 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
             ))}
             {!isPending && !atImageCap ? (
               <Pressable
-                onPress={() => sheetRef.current?.present()}
+                onPress={openAddPhotoPicker}
                 accessibilityLabel={t('foodPhotoImprove.addAnotherImage', {
                   defaultValue: 'Add another image',
                 })}

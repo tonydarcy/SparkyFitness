@@ -66,6 +66,7 @@ function FocusPage({
   if (variant === 'sheet') {
     return (
       <Modal
+        supportedOrientations={['portrait', 'landscape']}
         visible={visible}
         animationType="slide"
         transparent
@@ -133,6 +134,7 @@ function FocusPage({
   }
   return (
     <Modal
+      supportedOrientations={['portrait', 'landscape']}
       visible={visible}
       animationType="slide"
       statusBarTranslucent
@@ -226,7 +228,7 @@ export function FocusPageButton({
       disabled={disabled}
       accessibilityRole="button"
       accessibilityState={{ disabled: !!disabled }}
-      className={`h-14 items-center justify-center rounded-full active:opacity-80 ${primary ? 'bg-accent-primary' : 'bg-raised'} ${disabled ? 'opacity-50' : ''}`}
+      className={`h-14 items-center justify-center rounded-full active:opacity-80 ${primary ? 'bg-accent-fill' : 'bg-raised'} ${disabled ? 'opacity-50' : ''}`}
     >
       <Text
         className={`text-[18px] font-bold ${primary ? 'text-white' : variant === 'danger' ? 'text-icon-danger' : 'text-text-primary'}`}

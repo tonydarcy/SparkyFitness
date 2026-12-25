@@ -540,6 +540,7 @@ export const useLoginGarminMutation = () => {
   return useMutation({
     mutationFn: (payload: GarminLoginPayload) => loginGarmin(payload),
     onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: garminKeys.status });
       return queryClient.invalidateQueries({
         queryKey: externalProviderKeys.lists(),
       });
@@ -590,8 +591,12 @@ export const useManualSyncWithingsMutation = () => {
 };
 
 export const useDisconnectGarminMutation = () => {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: handleDisconnectGarmin,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: garminKeys.status });
+    },
   });
 };
 
@@ -924,6 +929,7 @@ export const useResumeGarminLoginMutation = () => {
   return useMutation({
     mutationFn: (payload: GarminMfaPayload) => resumeGarminLogin(payload),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: garminKeys.status });
       queryClient.invalidateQueries({
         queryKey: externalProviderKeys.lists(),
       });

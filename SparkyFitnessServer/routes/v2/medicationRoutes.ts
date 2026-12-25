@@ -2,6 +2,7 @@ import express, { RequestHandler } from 'express';
 import {
   CreateMedicationBodySchema,
   UpdateMedicationBodySchema,
+  UpdateMedicationStockBodySchema,
   CreateScheduleBodySchema,
   UpdateScheduleBodySchema,
   CreatePenBodySchema,
@@ -22,6 +23,7 @@ import {
 import { UuidParamSchema } from '../../schemas/measurementSchemas.js';
 import checkPermissionMiddleware from '../../middleware/checkPermissionMiddleware.js';
 import { canAccessUserData } from '../../utils/permissionUtils.js';
+import { stripNutritionWritesWithoutDiaryAccess } from '../../utils/supplementNutritionAccess.js';
 import { getClient } from '../../db/poolManager.js';
 import onBehalfOfMiddleware from '../../middleware/onBehalfOfMiddleware.js';
 import medicationRepository from '../../models/medicationRepository.js';
@@ -84,31 +86,21 @@ const stripNutrientFieldsWithoutDiaryAccess = ({
   keepSupplementFlag: boolean;
 }): RequestHandler => {
   return async (req, res, next) => {
-    // dose_amount belongs in this set: the entry snapshot multiplies the nutrient
-    // payload by it, so changing a supplement's dose changes future nutrition just
-    // as editing the payload does.
-    const touchesNutrition =
-      req.body?.nutrients !== undefined ||
-      req.body?.is_supplement !== undefined ||
-      req.body?.dose_amount !== undefined;
-    if (!touchesNutrition) return next();
-
     const authUserId =
       req.originalUserId || req.authenticatedUserId || req.userId;
     try {
-      const allowed = await canAccessUserData(req.userId, 'diary', authUserId);
-      if (!allowed) {
-        // On update the body alone does not say whether the target is a supplement,
-        // so resolve it: a bare dose_amount patch carries no is_supplement flag.
-        const targetIsSupplement =
-          req.body?.is_supplement === true ||
-          (await resolveIsSupplement(req.userId, {
+      await stripNutritionWritesWithoutDiaryAccess(req.body ?? {}, {
+        accountId: req.userId,
+        actorId: authUserId,
+        keepSupplementFlag,
+        // On update the body alone does not say whether the target is a
+        // supplement, so resolve it: a bare dose_amount patch carries no
+        // is_supplement flag.
+        targetIsSupplement: () =>
+          resolveIsSupplement(req.userId, {
             medicationId: asUuid(oneParam(req.params.id)),
-          }));
-        delete req.body.nutrients;
-        if (!keepSupplementFlag) delete req.body.is_supplement;
-        if (targetIsSupplement) delete req.body.dose_amount;
-      }
+          }),
+      });
       return next();
     } catch (error) {
       return next(error);
@@ -614,6 +606,30 @@ const updateMedication: RequestHandler = async (req, res, next) => {
   }
 };
 
+const updateMedicationStock: RequestHandler = async (req, res, next) => {
+  try {
+    const params = UuidParamSchema.safeParse(req.params);
+    if (!params.success) return badRequest(res, params.error);
+    const body = UpdateMedicationStockBodySchema.safeParse(req.body);
+    if (!body.success) return badRequest(res, body.error);
+    const found = await medicationRepository.updateStock(
+      req.userId,
+      params.data.id,
+      body.data
+    );
+    const med = found
+      ? await medicationRepository.getMedicationById(req.userId, params.data.id)
+      : null;
+    if (!med) {
+      res.status(404).json({ error: 'Medication not found' });
+      return;
+    }
+    res.json(med);
+  } catch (error) {
+    next(error);
+  }
+};
+
 const deleteMedication: RequestHandler = async (req, res, next) => {
   try {
     const params = UuidParamSchema.safeParse(req.params);
@@ -943,6 +959,31 @@ router.put(
   updateMedication
 );
 router.delete('/:id', deleteMedication);
+
+/**
+ * @swagger
+ * /v2/medications/{id}/stock:
+ *   put:
+ *     summary: Set, refill or stop tracking a medication's stock
+ *     tags: [Medications]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               quantity: { type: number, nullable: true }
+ *               add: { type: number }
+ *               units_per_dose: { type: number, nullable: true }
+ *               low_stock_threshold: { type: number, nullable: true }
+ *               low_stock_days: { type: integer, nullable: true }
+ *     responses:
+ *       200: { description: The medication with its stock_remaining }
+ *       404: { description: Medication not found }
+ */
+router.put('/:id/stock', updateMedicationStock);
 
 // --- Schedules ------------------------------------------------------------
 

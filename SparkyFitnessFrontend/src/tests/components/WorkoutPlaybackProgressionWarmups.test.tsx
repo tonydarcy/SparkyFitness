@@ -1,8 +1,15 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import '@testing-library/jest-dom';
 import WorkoutPlaybackPage from '@/pages/Diary/WorkoutPlaybackPage';
 import type { WorkoutPreset } from '@/types/workout';
 import { createWorkoutPlaybackDraftFromPreset } from '@/utils/workoutPlayback';
+import { fetchExerciseProgressionStats } from '@/hooks/Exercises/useExerciseEntries';
 
 let mockLocationState: {
   returnTo?: string;
@@ -27,6 +34,13 @@ jest.mock('react-router-dom', () => ({
     state: mockLocationState && { ownerId: 'user-1', ...mockLocationState },
   }),
   useSearchParams: () => [new URLSearchParams('date=2026-09-25')],
+}));
+
+// The load pass reads the plate inventory for a barbell's empty bar; the
+// standard set stands in for it here.
+jest.mock('@/hooks/PlateInventory/usePlateInventory', () => ({
+  useLoadPlateInventory: () => async () => null,
+  fetchActiveGymForProgression: jest.fn().mockResolvedValue(null),
 }));
 
 jest.mock('@/contexts/ActiveUserContext', () => ({
@@ -79,10 +93,6 @@ jest.mock('@/utils/workoutSounds', () => ({
   playIntervalCue: jest.fn(),
 }));
 
-jest.mock('@/hooks/PlateInventory/usePlateInventory', () => ({
-  fetchActiveGymForProgression: jest.fn().mockResolvedValue(null),
-}));
-
 const squatPreset = {
   id: 'preset-5x5',
   user_id: 'user-1',
@@ -117,13 +127,90 @@ describe('WorkoutPlaybackPage progression with warm-ups', () => {
     window.localStorage.clear();
   });
 
-  it('progresses working sets from last time and leaves warm-ups alone', async () => {
+  it('progresses working sets from last time; a small step leaves the warm-ups where they round', async () => {
     mockLocationState = {
       draft: createWorkoutPlaybackDraftFromPreset(squatPreset, '2026-09-25'),
     };
     render(<WorkoutPlaybackPage />);
     await waitFor(() =>
       expect(weights()).toEqual(['20', '40', '102.5', '102.5', '102.5'])
+    );
+  });
+
+  it('reads the history of this preset only, as mobile does (#4172)', async () => {
+    mockLocationState = {
+      draft: createWorkoutPlaybackDraftFromPreset(
+        { ...squatPreset, id: 12 } as unknown as WorkoutPreset,
+        '2026-09-25'
+      ),
+    };
+    render(<WorkoutPlaybackPage />);
+    await waitFor(() =>
+      expect(weights()).toEqual(['20', '40', '102.5', '102.5', '102.5'])
+    );
+    expect(fetchExerciseProgressionStats).toHaveBeenCalledWith('squat', 12);
+  });
+
+  it('leaves a resumed session as it was saved', async () => {
+    const draft = createWorkoutPlaybackDraftFromPreset(
+      squatPreset,
+      '2026-09-25'
+    );
+    jest.mocked(fetchExerciseProgressionStats).mockClear();
+    mockLocationState = { draft: { ...draft, session_id: 'session-1' } };
+    render(<WorkoutPlaybackPage />);
+    // Give the async load pass time to commit.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(weights()).toEqual(['20', '40', '100', '100', '100']);
+    expect(fetchExerciseProgressionStats).not.toHaveBeenCalled();
+  });
+
+  it('still progresses an exercise whose set was tapped while the stats loaded', async () => {
+    let resolveStats: (stats: typeof mockStats) => void = () => undefined;
+    jest.mocked(fetchExerciseProgressionStats).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveStats = resolve;
+        })
+    );
+    mockLocationState = {
+      draft: createWorkoutPlaybackDraftFromPreset(squatPreset, '2026-09-25'),
+    };
+    render(<WorkoutPlaybackPage />);
+    // Moving the pointer within the exercise while the load pass waits.
+    fireEvent.click(await screen.findByLabelText('Select set 3 for Squat'));
+    await act(async () => {
+      resolveStats(mockStats);
+    });
+    await waitFor(() =>
+      expect(weights()).toEqual(['20', '40', '102.5', '102.5', '102.5'])
+    );
+  });
+
+  it('moves saved warm-ups with the working weight, keeping the empty bar (#3835)', async () => {
+    // Saved at a 60 kg squat: the bar, then 40 kg (2/3 of 60). Last time was
+    // 100 kg, so progression asks for 102.5: the bar stays the bar and the
+    // 40 kg warm-up becomes 2/3 of 102.5, rounded to 67.5.
+    const savedAtSixty = {
+      ...squatPreset,
+      exercises: [
+        {
+          ...squatPreset.exercises[0],
+          equipment: ['Barbell'],
+          sets: squatPreset.exercises[0]!.sets.map((set) =>
+            set.set_type === 'Working Set' ? { ...set, weight: 60 } : set
+          ),
+        },
+      ],
+    } as unknown as WorkoutPreset;
+    mockLocationState = {
+      draft: createWorkoutPlaybackDraftFromPreset(savedAtSixty, '2026-09-25'),
+    };
+    render(<WorkoutPlaybackPage />);
+    await waitFor(() =>
+      expect(weights()).toEqual(['20', '67.5', '102.5', '102.5', '102.5'])
     );
   });
 });

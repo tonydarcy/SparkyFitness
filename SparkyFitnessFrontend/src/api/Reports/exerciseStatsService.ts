@@ -1,11 +1,13 @@
 import { apiCall } from '@/api/api';
 import type {
+  BestEffortsResponse,
   ExerciseStatsSummaryResponse,
   ExerciseActivityQueryResponse,
   ExercisePRMatrixResponse,
   MatchedCoursesResponse,
   ExerciseStatsInterval,
   StrengthSummaryResponse,
+  ExerciseStatsActivityGroup,
 } from '@workspace/shared';
 
 export const loadExerciseStatsSummary = async (
@@ -13,12 +15,15 @@ export const loadExerciseStatsSummary = async (
   startDate?: string | null,
   endDate?: string | null,
   userId?: string,
-  unitSystem: 'metric' | 'imperial' = 'metric'
+  unitSystem: 'metric' | 'imperial' = 'metric',
+  activityGroup?: ExerciseStatsActivityGroup
 ): Promise<ExerciseStatsSummaryResponse> => {
   const params = new URLSearchParams({ interval, unitSystem });
   if (startDate) params.append('startDate', startDate);
   if (endDate) params.append('endDate', endDate);
   if (userId) params.append('userId', userId);
+  if (activityGroup) params.set('activityGroup', activityGroup);
+  if (activityGroup === 'mobility') params.set('category', 'mobility');
 
   return await apiCall(`/exercise-stats/summary?${params.toString()}`, {
     method: 'GET',
@@ -27,6 +32,7 @@ export const loadExerciseStatsSummary = async (
 
 export const queryExerciseActivities = async (filters: {
   category?: string;
+  activityGroup?: ExerciseStatsActivityGroup;
   distanceStandard?: string;
   searchKeyword?: string;
   page?: number;
@@ -40,7 +46,9 @@ export const queryExerciseActivities = async (filters: {
 }): Promise<ExerciseActivityQueryResponse> => {
   const params = new URLSearchParams();
   if (filters.unitSystem) params.append('unitSystem', filters.unitSystem);
-  if (filters.category) params.append('category', filters.category);
+  if (filters.activityGroup) params.set('activityGroup', filters.activityGroup);
+  if (filters.activityGroup === 'mobility') params.set('category', 'mobility');
+  else if (filters.category) params.set('category', filters.category);
   if (filters.distanceStandard && filters.distanceStandard !== 'all') {
     params.append('distanceStandard', filters.distanceStandard);
   }
@@ -93,4 +101,16 @@ export const loadMatchedCourses = async (
   return await apiCall(`/exercise-stats/matched-courses?${params.toString()}`, {
     method: 'GET',
   });
+};
+
+export const loadBestEfforts = async (
+  userId?: string
+): Promise<BestEffortsResponse> => {
+  const params = new URLSearchParams();
+  if (userId) params.append('userId', userId);
+  const query = params.toString();
+  return await apiCall(
+    `/exercise-stats/best-efforts${query ? `?${query}` : ''}`,
+    { method: 'GET' }
+  );
 };

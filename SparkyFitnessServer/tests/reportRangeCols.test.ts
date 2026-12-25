@@ -94,6 +94,7 @@ describe('getDailyNutritionTotalsRange select list', () => {
       'scaled',
       'scaled',
       'custom_nutrients',
+      'food_entry_count',
     ];
     expect(aliases).toEqual(expected);
     const outer = aliases.slice(0, aliases.indexOf('value'));

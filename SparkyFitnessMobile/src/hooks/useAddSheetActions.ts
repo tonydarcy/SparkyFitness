@@ -181,6 +181,15 @@ export function useAddSheetActions({
     navigateFromSheet('FoodScan', { date });
   }, [getActiveDiaryDate, navigateFromSheet]);
 
+  const handleDescribeMeal = useCallback(() => {
+    const date =
+      getActiveDiaryDate() ?? useDiaryDateStore.getState().selectedDate;
+    navigateFromSheet('FoodPhotoFlow', {
+      screen: 'Describe',
+      params: { date },
+    });
+  }, [getActiveDiaryDate, navigateFromSheet]);
+
   // `allowOffline`: a server is set up but not answering right now. Flows that
   // save on the phone and upload later (workouts) go ahead; only having no
   // server at all sends the person to Settings.
@@ -405,6 +414,10 @@ export function useAddSheetActions({
     navigateFromSheet('Chat');
   }, [navigateFromSheet]);
 
+  const handleAddJournal = useCallback(() => {
+    navigateFromSheet('Journal');
+  }, [navigateFromSheet]);
+
   // Cycle can be on before its setup is done (Settings → Features turns it on
   // without it), so the row sends that person to the setup, as the Dashboard
   // card and the hub do, instead of logging without a mode or lengths.
@@ -481,6 +494,7 @@ export function useAddSheetActions({
     getLastActiveTab,
     handleAddFood,
     handleBarcodeScan,
+    handleDescribeMeal,
     handleStartWorkout,
     handleLogWorkout,
     handleAddActivity,
@@ -494,6 +508,7 @@ export function useAddSheetActions({
     handleCopyFromYesterday,
     handleRecordActivity,
     handleAskSparky,
+    handleAddJournal,
     handleOpenCycle,
     handleSyncHealthData,
     handleAddSheetDismissWithoutAction,

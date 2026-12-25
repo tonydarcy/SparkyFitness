@@ -35,7 +35,7 @@ Everything in upstream SparkyFitness, plus:
 ### Food diary & dashboard
 
 - **By-time timeline view.** A Meals / Timeline toggle to show the Diary strictly by time of day instead of grouped by meal, on web and mobile (with its own widget layout on web), alongside upstream's restyled meal timeline view.
-- **Multi-select copy, meal chips & multi-day meal copy.** Tick several foods in the Diary (or timeline) and copy them together from a pinned copy bar, copy whole logged meals across multiple days, use quick meal-type chips, and set one shared time for every food in a multi-add.
+- **Multi-select copy, bulk time setting, meal chips & multi-day meal copy.** Tick several foods in the Diary (or timeline) to copy, move, delete or set one time together from a pinned action bar, copy whole logged meals across multiple days, use quick meal-type chips, and set one shared time for every food in a multi-add.
 - **Daily food diary notes.** Add a per-day note card on the Diary, on web and mobile.
 - **Diary macro goal bars.** Show protein, carbs and fat progress against daily goals in the Diary summary, on web and mobile.
 - **Energy Balance dashboard card.** Show adaptive TDEE and rolling average daily calorie deficit or surplus on the Dashboard, on web and mobile.
@@ -44,10 +44,9 @@ Everything in upstream SparkyFitness, plus:
 
 ### Workouts (mobile and web)
 
-- **Double and triple progression** with rep ranges and automatic deloads when you stall.
-- **Gym profiles** with your own plates, dumbbells and machine weight stacks for the plate calculator and live weight rounding.
+- **Triple progression** alongside upstream double progression, with rep ranges and automatic deloads when you stall.
+- **Gym profiles** with your own plates, dumbbells and machine weight stacks for the plate calculator and live weight rounding (with linked gym machine weight stacks taking precedence).
 - **Backup exercise** for each preset slot, for when the machine is taken.
-- **Starter workout plans** to get going quickly.
 - **Strength balance card** and an untrained-muscle heat map.
 - **Import FitNotes and Strong** workout exports.
 - **Demonstration video links** on exercises.
@@ -55,9 +54,8 @@ Everything in upstream SparkyFitness, plus:
 
 ### Mobile app
 
-- **iPad readable-width layouts & Android tablet rotation** ([upstream PR #3739](https://github.com/CodeWithCJ/SparkyFitness/pull/3739)). Centered readable-width screens with full tablet orientation support on iPad and Android tablets.
+- **iPad readable-width layouts** ([upstream PR #3739](https://github.com/CodeWithCJ/SparkyFitness/pull/3739)). Centered readable-width screens on iPad and Android tablets.
 - **Faster diary day switching.** Prefetches adjacent diary days and keeps visited days cached longer.
-- **GPS on Android without Google Play Services** (for example GrapheneOS and other de-Googled phones).
 - **Readiness breathing rate warning.** Flags a raised overnight breathing rate as an early sign of illness and caps readiness below high.
 
 ### AI and integrations
@@ -84,6 +82,8 @@ SparkyFitness is a self-hosted fitness tracking platform made up of:
 - Companion apps for Apple Watch and Wear OS
 
 It stores and manages health data on infrastructure you control, without relying on third party services.
+
+**Live demo:** try SparkyFitness at [demo.sparkyfitness.com](https://demo.sparkyfitness.com/) without installing anything.
 
 ## Home Assistant
 

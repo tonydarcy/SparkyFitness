@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { inventoryForExerciseUnit } from '../utils/exerciseUnits';
 import React, {
   forwardRef,
   useCallback,
@@ -35,7 +36,7 @@ import ExerciseSetRestSheet, {
 } from './ExerciseSetRestSheet';
 import { navigationRef } from './ActiveWorkoutBar';
 import { setWorkoutReorderSource } from '../services/workoutReorderSource';
-import { weightFromKg } from '../utils/unitConversions';
+import { storedWeightInUnit } from '../utils/unitConversions';
 import {
   draftExerciseToCardExercise,
   exerciseFromDraft,
@@ -62,6 +63,7 @@ import type {
 } from '../types/drafts';
 import type { Exercise } from '../types/exercise';
 import type { GetImageSource } from '../hooks/useExerciseImageSource';
+import { usePlateInventory } from '../hooks/usePlateInventory';
 import type { ExerciseProgressionPatch } from '../hooks/draftExercisesSlice';
 
 interface WorkoutFormExerciseListProps {
@@ -69,6 +71,16 @@ interface WorkoutFormExerciseListProps {
   weightUnit: 'kg' | 'lbs';
   /** Defaults to km; the workout forms pass the user's preference. */
   distanceUnit?: 'km' | 'miles';
+  /**
+   * Switches one exercise between kg/lb or km/mi (#4049). With it each card
+   * shows unit chips; an exercise's own `weightUnit` / `distanceUnit` wins
+   * over the preference above.
+   */
+  switchExerciseUnit?: (
+    exerciseClientId: string,
+    kind: 'weight' | 'distance',
+    preferred: { weight: 'kg' | 'lbs'; distance: 'km' | 'miles' }
+  ) => void;
   /**
    * False keeps cardio exercises on the duration-style set table — the preset
    * form, whose sets have no distance column. See ActiveWorkoutExerciseCard.
@@ -213,6 +225,7 @@ const WorkoutFormExerciseList = forwardRef<
     exercises,
     weightUnit,
     distanceUnit = 'km',
+    switchExerciseUnit,
     cardioFormEnabled = true,
     getImageSource,
     excludePresetEntryId,
@@ -357,13 +370,13 @@ const WorkoutFormExerciseList = forwardRef<
         modality: ownerExercise?.exerciseModality,
         category: ownerExercise?.exerciseCategory,
       });
+      const ownerWeightUnit = ownerExercise?.weightUnit ?? weightUnit;
+      const ownerDistanceUnit = ownerExercise?.distanceUnit ?? distanceUnit;
       if (patch.weight !== undefined) {
         const text =
           patch.weight == null
             ? ''
-            : String(
-                parseFloat(weightFromKg(patch.weight, weightUnit).toFixed(1))
-              );
+            : String(storedWeightInUnit(patch.weight, ownerWeightUnit));
         updateSetField(owner, setId, 'weight', text);
       }
       if (patch.reps !== undefined) {
@@ -390,7 +403,7 @@ const WorkoutFormExerciseList = forwardRef<
                 parseFloat(
                   setDistanceFromKm(
                     patch.distance,
-                    distanceUnit,
+                    ownerDistanceUnit,
                     ownerModality
                   ).toFixed(2)
                 )
@@ -525,12 +538,14 @@ const WorkoutFormExerciseList = forwardRef<
       equipment: owner.exerciseEquipment ?? null,
       // The draft holds the weight as typed, in the display unit.
       weightText: set.weight,
+      weightUnit: owner.weightUnit ?? weightUnit,
     };
-  }, [setTypeMenu, exercises]);
+  }, [setTypeMenu, exercises, weightUnit]);
   // The set the plate calculator is open for.
   const [plateCalc, setPlateCalc] = useState<{
     targetWeight: number | null;
     equipment: readonly string[] | null;
+    weightUnit: 'kg' | 'lbs';
   } | null>(null);
 
   // Open the library Exercise Detail for a draft row (thumbnail tap + ⋮ menu).
@@ -661,6 +676,8 @@ const WorkoutFormExerciseList = forwardRef<
       warmupDumbbellRounding,
     ]
   );
+  // The bar a barbell exercise's warm-ups never go under.
+  const { inventory: plateInventory } = usePlateInventory(weightUnit);
 
   const overflowMenuItems = useMemo<ActionSheetItem[]>(() => {
     if (overflowMenu == null) return [];
@@ -760,9 +777,15 @@ const WorkoutFormExerciseList = forwardRef<
     if (addWarmupSets) {
       const target = exercises.find((e) => e.clientId === clientId);
       const card = cardExercises.find((c) => c.id === clientId);
+      const targetUnit = target?.weightUnit ?? weightUnit;
       const warmups =
         card != null && target != null && !hasLoggedWarmup(target.sets)
-          ? buildWarmupDrafts(card, weightUnit, warmupPreferences)
+          ? buildWarmupDrafts(
+              card,
+              targetUnit,
+              warmupPreferences,
+              inventoryForExerciseUnit(plateInventory, targetUnit, weightUnit)
+            )
           : [];
       if (warmups.length > 0) {
         items.push({
@@ -830,6 +853,7 @@ const WorkoutFormExerciseList = forwardRef<
     addWarmupSets,
     weightUnit,
     warmupPreferences,
+    plateInventory,
     clearExerciseCompletions,
     onRemoveExercise,
     onViewExercise,
@@ -850,6 +874,11 @@ const WorkoutFormExerciseList = forwardRef<
           ? activeSetKey.slice(setPrefix.length)
           : null;
 
+        // An exercise switched on the form reads and types in its own unit.
+        const draftExercise = exercises.find((e) => e.clientId === clientId);
+        const cardWeightUnit = draftExercise?.weightUnit ?? weightUnit;
+        const cardDistanceUnit = draftExercise?.distanceUnit ?? distanceUnit;
+
         const card = (
           <ActiveWorkoutExerciseCard
             exercise={cardExercise}
@@ -860,8 +889,21 @@ const WorkoutFormExerciseList = forwardRef<
             activeSetId={cardActiveSetId}
             activeField={cardActiveSetId != null ? activeSetField : undefined}
             metricColumn={effectiveMetricColumn}
-            weightUnit={weightUnit}
-            distanceUnit={distanceUnit}
+            weightUnit={cardWeightUnit}
+            distanceUnit={cardDistanceUnit}
+            onSwitchUnit={
+              switchExerciseUnit
+                ? (kind) =>
+                    switchExerciseUnit(clientId, kind, {
+                      weight: weightUnit,
+                      distance: distanceUnit,
+                    })
+                : undefined
+            }
+            unitSwitched={{
+              weight: cardWeightUnit !== weightUnit,
+              distance: cardDistanceUnit !== distanceUnit,
+            }}
             cardioFormEnabled={cardioFormEnabled}
             getImageSource={getImageSource}
             rpeEditable={rpeEditable}
@@ -1000,6 +1042,7 @@ const WorkoutFormExerciseList = forwardRef<
                       ? typed
                       : null,
                   equipment: setTypeTarget.equipment,
+                  weightUnit: setTypeTarget.weightUnit,
                 });
                 setSetTypeMenu(null);
               }
@@ -1016,7 +1059,8 @@ const WorkoutFormExerciseList = forwardRef<
           visible
           onClose={() => setPlateCalc(null)}
           targetWeight={plateCalc?.targetWeight ?? null}
-          weightUnit={weightUnit}
+          weightUnit={plateCalc.weightUnit}
+          preferredWeightUnit={weightUnit}
           equipment={plateCalc?.equipment}
         />
       )}

@@ -16,6 +16,7 @@ import GuidedWorkoutSettingsSection from '../components/GuidedWorkoutSettingsSec
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import SegmentedControl from '../components/SegmentedControl';
 import Switch from '../components/ui/Switch';
+import LiveHeartRateModule from '../../modules/live-heart-rate';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
@@ -59,6 +60,11 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
 
   const defaultRestSec = useAppPreferencesStore((s) => s.defaultRestSec);
   const setDefaultRestSec = useAppPreferencesStore((s) => s.setDefaultRestSec);
+  const liveEvents = useAppPreferencesStore((s) => s.liveWorkoutEvents);
+  const setLiveEvents = useAppPreferencesStore((s) => s.setLiveWorkoutEvents);
+  const liveEventsTitle = t('workoutSettings.liveEvents', {
+    defaultValue: 'Live workout webhooks',
+  });
   const restTimerSoundEnabled = useAppPreferencesStore(
     (s) => s.restTimerSoundEnabled
   );
@@ -77,6 +83,12 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
   );
   const setDuckMusicDuringCues = useAppPreferencesStore(
     (s) => s.setDuckMusicDuringCues
+  );
+  const phoneHeartRateEnabled = useAppPreferencesStore(
+    (s) => s.phoneHeartRateEnabled
+  );
+  const setPhoneHeartRateEnabled = useAppPreferencesStore(
+    (s) => s.setPhoneHeartRateEnabled
   );
   const setRestTimerSoundEnabled = useAppPreferencesStore(
     (s) => s.setRestTimerSoundEnabled
@@ -227,6 +239,22 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
         />
 
         <SettingsRow
+          title={liveEventsTitle}
+          subtitle={t('workoutSettings.liveEventsHint', {
+            defaultValue:
+              'Send workout, set and rest timer events to your server for subscribed webhooks. Requires a connection.',
+          })}
+          subtitleNumberOfLines={0}
+          rightAccessory={
+            <Switch
+              value={liveEvents}
+              onValueChange={setLiveEvents}
+              accessibilityLabel={liveEventsTitle}
+            />
+          }
+        />
+
+        <SettingsRow
           title={t('workoutSettings.duckMusic', {
             defaultValue: 'Lower music during cues',
           })}
@@ -245,6 +273,29 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
             />
           }
         />
+
+        {LiveHeartRateModule?.isAvailable() ? (
+          <SettingsRow
+            title={t('workoutSettings.headphoneHeartRate', {
+              defaultValue: 'Headphone heart rate',
+            })}
+            subtitle={t('workoutSettings.headphoneHeartRateSubtitle', {
+              defaultValue:
+                'Show heart rate from AirPods Pro 3 during a strength workout. Opens a workout session on your iPhone; with an Apple Watch paired it only starts if the watch sends nothing.',
+            })}
+            subtitleNumberOfLines={0}
+            rightAccessory={
+              <Switch
+                value={phoneHeartRateEnabled}
+                onValueChange={setPhoneHeartRateEnabled}
+                accessibilityLabel={t(
+                  'workoutSettings.headphoneHeartRateAccessibility',
+                  { defaultValue: 'Headphone heart rate' }
+                )}
+              />
+            }
+          />
+        ) : null}
 
         <SettingsRow
           title={t('workoutSettings.keepAwake', {

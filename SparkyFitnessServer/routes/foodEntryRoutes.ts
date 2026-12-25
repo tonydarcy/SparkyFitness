@@ -1,5 +1,6 @@
 import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 import express from 'express';
+import { log } from '../config/logging.js';
 import type { z } from 'zod';
 import { authenticate } from '../middleware/authMiddleware.js';
 import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.js';
@@ -12,11 +13,13 @@ import {
   CopyReviewedFoodEntriesToUserBodySchema,
   CopySelectedFoodEntriesToUserBodySchema,
   clientRequestIdSchema,
+  isDayString,
   isEntryTimeString,
   isValidCookedQuantity,
   lastCookedFoodEntryQuerySchema,
   moveDiaryEntriesBodySchema,
   type LastCookedFoodEntryResponse,
+  FOOD_DIARY_IMPORT_MAX_ROWS,
 } from '@workspace/shared';
 import {
   uploadImages,
@@ -28,6 +31,22 @@ import {
   stagedFilesFrom,
 } from '../middleware/imageUpload.js';
 const router = express.Router();
+
+// Only successful HTTP calls indicate a client still needs these routes.
+// Never derive log text or rate-limit keys from user-controlled input.
+const warnedAt = new Map<string, number>();
+function warnLegacyCopy(
+  route: '/copy' | '/copy-yesterday' | '/copy-all' | '/copy-all-yesterday'
+) {
+  const now = Date.now();
+  const last = warnedAt.get(route);
+  if (last !== undefined && now - last < 60 * 60 * 1000) return;
+  warnedAt.set(route, now);
+  log(
+    'warn',
+    `Deprecated POST /api/food-entries${route}. Upgrade the client to use POST /api/v2/meal-copies.`
+  );
+}
 
 router.use(express.json());
 const actorScopedCopyPaths = new Set([
@@ -48,6 +67,11 @@ router.use((req, res, next) => {
   }
   diaryPermissionMiddleware(req, res, next);
 });
+
+// Older clients select a meal by name, newer ones can send its ID.
+function isMealTypeSelector(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
 
 function registerActorScopedCopyRoute<T extends { familyUserId: string }>(
   path: string,
@@ -162,8 +186,18 @@ router.get(
  *             properties:
  *               entries:
  *                 type: array
+ *                 maxItems: 5000
  *                 items:
  *                   type: object
+ *               row_indexes:
+ *                 type: array
+ *                 description: >
+ *                   Optional. Each entry's place in the whole file when a
+ *                   large file is sent in several requests; one whole number
+ *                   per entry.
+ *                 items:
+ *                   type: integer
+ *                   minimum: 0
  *               scope:
  *                 type: object
  *                 properties:
@@ -175,22 +209,52 @@ router.get(
  *       200:
  *         description: Per-row import results (processed/errors/skipped).
  *       400:
- *         description: Entries are required.
+ *         description: Entries are required, more than 5000 were sent, or row_indexes does not match them.
  */
 router.post('/import-from-csv', authenticate, async (req, res, next) => {
   // req.body is undefined for a non-JSON content-type; default to {} so a
   // malformed request hits the 400 below instead of a raw destructure 500.
-  const { entries, scope, overrideNutrition } = req.body ?? {};
+  const { entries, scope, overrideNutrition, nutritionBasis, row_indexes } =
+    req.body ?? {};
   if (!entries || !Array.isArray(entries)) {
     return res.status(400).json({ error: 'Entries are required.' });
   }
+  if (entries.length > FOOD_DIARY_IMPORT_MAX_ROWS) {
+    return res.status(400).json({
+      error: `Too many entries in one request (maximum ${FOOD_DIARY_IMPORT_MAX_ROWS}).`,
+    });
+  }
+  // A file sent in several requests passes each row's place in the whole
+  // file, so a row is saved under the same identity as in one request.
+  let rowIndexes: number[] | undefined;
+  if (row_indexes !== undefined) {
+    if (
+      !Array.isArray(row_indexes) ||
+      row_indexes.length !== entries.length ||
+      !row_indexes.every(
+        (value: unknown) =>
+          typeof value === 'number' && Number.isInteger(value) && value >= 0
+      ) ||
+      new Set(row_indexes).size !== row_indexes.length
+    ) {
+      return res.status(400).json({
+        error:
+          'row_indexes must list one different whole number (0 or more) per entry.',
+      });
+    }
+    rowIndexes = row_indexes;
+  }
+  const normalizedBasis =
+    nutritionBasis === 'per_serving' ? 'per_serving' : 'per_portion';
   try {
     const result = await foodEntryService.importFoodDiaryEntriesInBulk(
       req.userId,
       req.authenticatedUserId || req.userId,
       entries,
       scope || {},
-      overrideNutrition === true
+      overrideNutrition === true,
+      normalizedBasis,
+      rowIndexes
     );
     res.status(200).json(result);
   } catch (error) {
@@ -297,6 +361,7 @@ router.post(
  * @swagger
  * /food-entries/copy:
  *   post:
+ *     deprecated: true
  *     summary: Copy food entries from one meal to another
  *     tags: [Nutrition & Meals]
  *     description: Copies all food entries from a source meal on a specific date to a target meal on another date.
@@ -322,6 +387,13 @@ router.post(
  *                 format: date
  *               targetMealType:
  *                 type: string
+ *               useCurrentTime:
+ *                 type: boolean
+ *                 default: false
+ *                 description: Use the current time of day on the selected target date.
+ *               copyTimezone:
+ *                 type: string
+ *                 description: IANA timezone for the current time of day. Defaults to the diary owner's timezone.
  *     responses:
  *       201:
  *         description: The food entries were copied successfully.
@@ -337,8 +409,13 @@ router.post(
   async (req, res, next) => {
     try {
       const { sourceDate, sourceMealType, targetDate, targetMealType } =
-        req.body;
-      if (!sourceDate || !sourceMealType || !targetDate || !targetMealType) {
+        req.body ?? {};
+      if (
+        !sourceDate ||
+        !isMealTypeSelector(sourceMealType) ||
+        !targetDate ||
+        !isMealTypeSelector(targetMealType)
+      ) {
         return res.status(400).json({
           error:
             'sourceDate, sourceMealType, targetDate, and targetMealType are required.',
@@ -351,8 +428,11 @@ router.post(
         sourceDate,
         sourceMealType,
         targetDate,
-        targetMealType
+        targetMealType,
+        req.body.useCurrentTime === true,
+        req.body.copyTimezone
       );
+      warnLegacyCopy('/copy');
       clearUserTdeeCache(req.userId);
       res.status(201).json(copiedEntries);
     } catch (error) {
@@ -849,6 +929,7 @@ router.post(
  * @swagger
  * /food-entries/copy-yesterday:
  *   post:
+ *     deprecated: true
  *     summary: Copy food entries from yesterday's meal
  *     tags: [Nutrition & Meals]
  *     description: Copies all food entries from a specific meal on the previous day to the same meal on a target date.
@@ -867,6 +948,13 @@ router.post(
  *               targetDate:
  *                 type: string
  *                 format: date
+ *               useCurrentTime:
+ *                 type: boolean
+ *                 default: false
+ *                 description: Use the current time of day on the selected target date.
+ *               copyTimezone:
+ *                 type: string
+ *                 description: IANA timezone for the current time of day. Defaults to the diary owner's timezone.
  *     responses:
  *       201:
  *         description: The food entries were copied successfully.
@@ -881,8 +969,8 @@ router.post(
   checkPermissionMiddleware('diary'), // Add permission check
   async (req, res, next) => {
     try {
-      const { mealType, targetDate } = req.body;
-      if (!mealType || !targetDate) {
+      const { mealType, targetDate } = req.body ?? {};
+      if (!isMealTypeSelector(mealType) || !targetDate) {
         return res
           .status(400)
           .json({ error: 'mealType and targetDate are required.' });
@@ -892,8 +980,11 @@ router.post(
 
         req.originalUserId || req.userId,
         mealType,
-        targetDate
+        targetDate,
+        req.body.useCurrentTime === true,
+        req.body.copyTimezone
       );
+      warnLegacyCopy('/copy-yesterday');
       clearUserTdeeCache(req.userId);
       res.status(201).json(copiedEntries);
     } catch (error) {
@@ -910,6 +1001,7 @@ router.post(
  * @swagger
  * /food-entries/copy-all:
  *   post:
+ *     deprecated: true
  *     summary: Copy all food entries from one day to another
  *     tags: [Nutrition & Meals]
  *     description: Copies every food entry across all meal slots from a source date to a target date.
@@ -956,6 +1048,7 @@ router.post(
         sourceDate,
         targetDate
       );
+      warnLegacyCopy('/copy-all');
       clearUserTdeeCache(req.userId);
       res.status(201).json(copiedEntries);
     } catch (error) {
@@ -967,6 +1060,7 @@ router.post(
  * @swagger
  * /food-entries/copy-all-yesterday:
  *   post:
+ *     deprecated: true
  *     summary: Copy all food entries from yesterday
  *     tags: [Nutrition & Meals]
  *     description: Copies every food entry from the previous day to a target date.
@@ -1005,6 +1099,7 @@ router.post(
           req.originalUserId || req.userId,
           targetDate
         );
+      warnLegacyCopy('/copy-all-yesterday');
       clearUserTdeeCache(req.userId);
       res.status(201).json(copiedEntries);
     } catch (error) {
@@ -1057,6 +1152,15 @@ router.put(
       return res.status(400).json({ error: 'Food entry ID is required.' });
     }
     if (
+      req.body.entry_date !== undefined &&
+      (typeof req.body.entry_date !== 'string' ||
+        !isDayString(req.body.entry_date))
+    ) {
+      return res.status(400).json({
+        error: 'entry_date must be a valid YYYY-MM-DD date.',
+      });
+    }
+    if (
       req.body.entry_time !== null &&
       req.body.entry_time !== undefined &&
       !isEntryTimeString(req.body.entry_time)
@@ -1073,13 +1177,26 @@ router.put(
         error: 'cooked_quantity must be a positive number or null.',
       });
     }
+    const snapshotSensitiveKeys = [
+      'quantity',
+      'unit',
+      'variant_id',
+      'food_id',
+      'meal_type_id',
+      'entry_date',
+      'cooked_quantity',
+    ];
+    const hasSnapshotEdit = snapshotSensitiveKeys.some(
+      (k) => req.body[k] !== undefined
+    );
     try {
       const updatedEntry = await foodEntryService.updateFoodEntry(
         req.userId,
 
         req.originalUserId || req.userId,
         id,
-        req.body
+        req.body,
+        hasSnapshotEdit ? undefined : { preserveSnapshot: true }
       );
       clearUserTdeeCache(req.userId);
       res.status(200).json(updatedEntry);

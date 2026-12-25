@@ -1,9 +1,12 @@
 import { log } from '../config/logging.js';
-import { CustomCategoryExistsError } from '../utils/errors.js';
+import { CustomCategoryExistsError, ValidationError } from '../utils/errors.js';
 import { getClient } from '../db/poolManager.js';
 import measurementRepository, {
   WATER_ENTRY_CLIENT_ID_INDEX,
+  type CreateCustomCategoryData,
+  type UpdateCustomCategoryData,
 } from '../models/measurementRepository.js';
+import habitRepository from '../models/habitRepository.js';
 import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import {
@@ -18,6 +21,11 @@ import {
   isValidTimeZone,
   isDayString,
   foodVolumeToMl,
+  FEATURE_CUSTOM_CATEGORIES,
+  createCustomCategoriesRequestSchema,
+  updateCustomCategoriesRequestSchema,
+  routineScheduleIssue,
+  type DatabaseCustomCategoriesMutator,
 } from '@workspace/shared';
 import {
   recomputeSleepAggregatesFromStages,
@@ -25,6 +33,11 @@ import {
 } from '../utils/sleepStageAggregates.js';
 import userRepository from '../models/userRepository.js';
 import sleepRepository from '../models/sleepRepository.js';
+import {
+  emitWebhookEvent,
+  isUserInitiatedWebhookSource,
+  resolveWebhookInterface,
+} from './webhookService.js';
 import type {
   SleepEntryInput,
   SleepEntryUpsertOptions,
@@ -34,6 +47,9 @@ import type { SleepUserProfile } from '../models/userRepository.js';
 import exerciseEntryDb from '../models/exerciseEntry.js';
 import waterContainerRepository from '../models/waterContainerRepository.js';
 import foodRepository from '../models/foodRepository.js';
+import mealRepository from '../models/mealRepository.js';
+import foodEntryService from './foodEntryService.js';
+import { logSavedMeal } from './savedMealLogger.js';
 import mealTypeRepository from '../models/mealType.js';
 import { buildFoodEntrySnapshot } from '../utils/foodEntrySnapshot.js';
 import type {
@@ -42,6 +58,7 @@ import type {
 } from '../utils/foodEntrySnapshot.js';
 import type { WaterContainerResponse } from '@workspace/shared';
 import hydrationTotalsService from './hydrationTotalsService.js';
+import { canAccessUserData } from '../utils/permissionUtils.js';
 
 /**
  * The parts of a linked container's food and variant this path actually reads.
@@ -406,6 +423,10 @@ async function processHealthData(
       'ExerciseSession',
       'Workout',
       'Nutrition',
+      // Imported medications and doses carry their own fields, never a
+      // scalar `value` (see healthDataHandlers' synced medication handlers).
+      'Medication',
+      'MedicationDose',
     ];
     const isComplexType = complexTypes.includes(type);
     if (
@@ -676,6 +697,35 @@ async function getWaterIntakeByDateRange(
     throw error;
   }
 }
+/** Removes the meal a meal-linked drink logged (#2898); never fails the "-". */
+async function deleteLoggedDrinkMeal(
+  userId: string,
+  actingUserId: string,
+  foodEntryMealId: string
+): Promise<boolean> {
+  if (
+    actingUserId !== userId &&
+    !(await canAccessUserData(userId, 'diary', actingUserId))
+  ) {
+    log(
+      'warn',
+      `Delegate ${actingUserId} lacks diary write permission to delete linked drink meal ${foodEntryMealId} for ${userId}.`
+    );
+    return false;
+  }
+  try {
+    await foodEntryService.deleteFoodEntryMeal(userId, foodEntryMealId);
+    return true;
+  } catch (error: unknown) {
+    log(
+      'warn',
+      `Could not delete linked food entry meal ${foodEntryMealId}:`,
+      error
+    );
+    return false;
+  }
+}
+
 async function upsertWaterIntake(
   authenticatedUserId: string,
   actingUserId: string,
@@ -743,6 +793,7 @@ async function upsertWaterIntake(
     }
 
     const removedFoodEntryIds: string[] = [];
+    const removedFoodEntryMealIds: string[] = [];
 
     if (changeDrinks > 0) {
       // 5a. Additions: check if container is linked to a food (#2115)
@@ -764,24 +815,54 @@ async function upsertWaterIntake(
         Number(containerRow?.volume) > 0 && !!containerRow?.linked_food_id;
 
       let userTz: string | null = null;
-      if (containerRow && containerRow.linked_food_id) {
+      // #2898: the saved meal a press logs, when the drink links to one.
+      let linkedMeal: { id: string; serving_unit: string | null } | null = null;
+      if (
+        containerRow &&
+        (containerRow.linked_food_id || containerRow.linked_meal_id)
+      ) {
         const tz = await loadUserTimezone(authenticatedUserId);
         userTz = tz;
-        linkedFood = await foodRepository.getFoodById(
-          containerRow.linked_food_id,
-          authenticatedUserId
-        );
-        if (linkedFood) {
-          const variantId =
-            containerRow.linked_variant_id || linkedFood.default_variant?.id;
-          if (variantId) {
-            linkedVariant = await foodRepository.getFoodVariantById(
-              variantId,
+        if (containerRow.linked_food_id) {
+          linkedFood = await foodRepository.getFoodById(
+            containerRow.linked_food_id,
+            authenticatedUserId
+          );
+          if (linkedFood) {
+            const variantId =
+              containerRow.linked_variant_id || linkedFood.default_variant?.id;
+            if (variantId) {
+              linkedVariant = await foodRepository.getFoodVariantById(
+                variantId,
+                authenticatedUserId
+              );
+            }
+          }
+        } else if (containerRow.linked_meal_id) {
+          linkedMeal =
+            (await mealRepository.getMealById(
+              containerRow.linked_meal_id,
               authenticatedUserId
+            )) ?? null;
+          if (!linkedMeal) {
+            log(
+              'warn',
+              `Linked meal of container ${containerRow.id} is not available to user ${authenticatedUserId}. Logging water only.`
+            );
+          } else if (changeDrinks > 1) {
+            throw Object.assign(
+              new Error('Meal-linked drinks can only be logged one at a time.'),
+              { status: 400 }
             );
           }
         }
-        if (containerRow.linked_meal_type_id) {
+        const verifiedMealType = containerRow.linked_meal_type_id
+          ? await mealTypeRepository.getMealTypeById(
+              containerRow.linked_meal_type_id,
+              authenticatedUserId
+            )
+          : null;
+        if (verifiedMealType) {
           // An explicit link means "always this bucket" -- e.g. a custom
           // "Drinks" meal type the user wants every drink to land in.
           targetMealTypeId = containerRow.linked_meal_type_id;
@@ -799,7 +880,9 @@ async function upsertWaterIntake(
             id: string;
             name: string;
             default_time?: string | null;
-          }> = await mealTypeRepository.getAllMealTypes(authenticatedUserId);
+          }> =
+            (await mealTypeRepository.getAllMealTypes(authenticatedUserId)) ??
+            [];
           // The meal times are wall-clock times in the user's own day, so
           // "now" has to be read in their zone. Taking the server's clock put
           // a 15:16 drink for a UTC-4 user at 19:16, a whole meal away.
@@ -810,6 +893,7 @@ async function upsertWaterIntake(
 
       for (let i = 0; i < changeDrinks; i++) {
         let createdFoodEntryId: string | null = null;
+        let createdFoodEntryMealId: string | null = null;
         let drinkWaterMl = amountPerDrink;
         const hydrationFactor =
           containerRow?.hydration_factor !== undefined &&
@@ -889,6 +973,23 @@ async function upsertWaterIntake(
           }
         }
 
+        if (linkedMeal) {
+          // The glass volume is the drink's water; the meal's own ingredients
+          // are left out of the food water sum.
+          drinkWaterMl = amountPerDrink * hydrationFactor;
+          const logged = await logSavedMeal(authenticatedUserId, actingUserId, {
+            userId: authenticatedUserId,
+            mealId: linkedMeal.id,
+            mealTypeId: targetMealTypeId,
+            entryDate,
+            entryTime: userTz ? clockInZone(userTz) : null,
+            quantity: linkedQuantity,
+            unit: linkedMeal.serving_unit || 'serving',
+            clientId,
+          });
+          createdFoodEntryMealId = logged?.id ?? null;
+        }
+
         try {
           await measurementRepository.insertWaterIntakeLog(
             authenticatedUserId,
@@ -902,7 +1003,8 @@ async function upsertWaterIntake(
             createdFoodEntryId,
             hydrationFactor,
             undefined,
-            clientId
+            clientId,
+            createdFoodEntryMealId
           );
         } catch (insertError) {
           // A copy of this same request committed first. Its drink counts;
@@ -912,6 +1014,13 @@ async function upsertWaterIntake(
             isUniqueViolationOn(insertError, WATER_ENTRY_CLIENT_ID_INDEX)
           ) {
             break;
+          }
+          if (createdFoodEntryMealId) {
+            await deleteLoggedDrinkMeal(
+              authenticatedUserId,
+              actingUserId,
+              createdFoodEntryMealId
+            ).catch(() => {});
           }
           throw insertError;
         }
@@ -952,6 +1061,16 @@ async function upsertWaterIntake(
                 );
               });
           }
+          if (deleted?.food_entry_meal_id) {
+            const mealDeleted = await deleteLoggedDrinkMeal(
+              authenticatedUserId,
+              actingUserId,
+              deleted.food_entry_meal_id
+            );
+            if (mealDeleted) {
+              removedFoodEntryMealIds.push(deleted.food_entry_meal_id);
+            }
+          }
         }
       }
       await measurementRepository.recomputeWaterAggregateForUser(
@@ -973,10 +1092,13 @@ async function upsertWaterIntake(
       entryDate
     );
 
-    if (removedFoodEntryIds.length > 0) {
+    if (removedFoodEntryIds.length > 0 || removedFoodEntryMealIds.length > 0) {
       return {
         ...finalRecord,
-        removedFoodEntryIds,
+        ...(removedFoodEntryIds.length > 0 ? { removedFoodEntryIds } : {}),
+        ...(removedFoodEntryMealIds.length > 0
+          ? { removedFoodEntryMealIds }
+          : {}),
       };
     }
     return finalRecord;
@@ -1072,11 +1194,23 @@ async function logWaterIntakeAmount(
 
     // Return the latest totals through the same owner the GET uses, matching
     // upsertWaterIntake's response shape.
-    return await hydrationTotalsService.resolveWaterTotalsForDate(
+    const totals = await hydrationTotalsService.resolveWaterTotalsForDate(
       authenticatedUserId,
       actingUserId,
       entryDate
     );
+    if (isUserInitiatedWebhookSource(source)) {
+      emitWebhookEvent(
+        authenticatedUserId,
+        'water.logged',
+        {
+          entry_date: entryDate,
+          water_ml: totals?.water_ml ?? null,
+        },
+        resolveWebhookInterface(source)
+      );
+    }
+    return totals;
   } catch (error) {
     log(
       'error',
@@ -1209,6 +1343,17 @@ async function upsertCheckInMeasurements(
       entryDate,
       measurements
     );
+    if (result && isUserInitiatedWebhookSource(measurements?.source)) {
+      emitWebhookEvent(
+        authenticatedUserId,
+        'checkin.logged',
+        {
+          entry_date: entryDate,
+          weight: result?.weight ?? measurements?.weight ?? null,
+        },
+        resolveWebhookInterface(measurements?.source)
+      );
+    }
     return result;
   } catch (error) {
     log(
@@ -1348,11 +1493,68 @@ async function deleteCheckInMeasurements(authenticatedUserId: any, id: any) {
     throw error;
   }
 }
+const OWNER_ONLY_CUSTOM_CATEGORY_NAMES = new Set<string>(
+  FEATURE_CUSTOM_CATEGORIES.cycle ?? []
+);
+
+function isDelegatedActor(
+  actorUserId: string | undefined | null,
+  targetUserId: string | undefined | null
+): boolean {
+  return Boolean(actorUserId && targetUserId && actorUserId !== targetUserId);
+}
+
+async function getCategoryClassificationSets(userId: string): Promise<{
+  knownIds: Set<string>;
+  ownerOnlyIds: Set<string>;
+}> {
+  const categories = await measurementRepository.getCustomCategories(userId);
+  const knownIds = new Set<string>();
+  const ownerOnlyIds = new Set<string>();
+  for (const cat of categories as Array<{ id: string; name?: string }>) {
+    knownIds.add(cat.id);
+    if (cat.name && OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(cat.name)) {
+      ownerOnlyIds.add(cat.id);
+    }
+  }
+  return { knownIds, ownerOnlyIds };
+}
+
+async function filterEntriesForActor(
+  actorUserId: string,
+  targetUserId: string,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  entries: any[]
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+): Promise<any[]> {
+  if (!isDelegatedActor(actorUserId, targetUserId) || entries.length === 0) {
+    return entries;
+  }
+  const needsCategoryLookup = entries.some(
+    (entry) => !entry.custom_categories?.name && entry.category_id
+  );
+  const classification = needsCategoryLookup
+    ? await getCategoryClassificationSets(targetUserId)
+    : null;
+  return entries.filter((entry) => {
+    const categoryName = entry.custom_categories?.name;
+    if (categoryName) {
+      return !OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(categoryName);
+    }
+    if (entry.category_id && classification) {
+      // Fail closed if category_id cannot be resolved to a non-reproductive category.
+      return (
+        classification.knownIds.has(entry.category_id) &&
+        !classification.ownerOnlyIds.has(entry.category_id)
+      );
+    }
+    return true;
+  });
+}
+
 async function getCustomCategories(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  authenticatedUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  targetUserId: any
+  authenticatedUserId: string,
+  targetUserId: string
 ) {
   try {
     let finalUserId = authenticatedUserId;
@@ -1361,6 +1563,12 @@ async function getCustomCategories(
     }
     const categories =
       await measurementRepository.getCustomCategories(finalUserId);
+    if (isDelegatedActor(authenticatedUserId, finalUserId)) {
+      return categories.filter(
+        (cat: { name?: string }) =>
+          !cat.name || !OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(cat.name)
+      );
+    }
     return categories;
   } catch (error) {
     log(
@@ -1372,20 +1580,50 @@ async function getCustomCategories(
   }
 }
 async function createCustomCategory(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  authenticatedUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  actingUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  categoryData: any
+  authenticatedUserId: string,
+  actingUserId: string,
+  categoryData: DatabaseCustomCategoriesMutator
 ) {
   try {
-    categoryData.user_id = authenticatedUserId; // Ensure user_id is set from authenticated user
-    categoryData.created_by_user_id = actingUserId; // Use actingUserId for audit
+    const parsed = createCustomCategoriesRequestSchema.safeParse(categoryData);
+    if (!parsed.success) {
+      throw new ValidationError(
+        parsed.error.issues.map((issue) => issue.message).join(', ')
+      );
+    }
+    const data = parsed.data;
+    if (!data.name) {
+      throw new ValidationError('name is required');
+    }
+    if (data.is_routine) {
+      if (data.data_type !== 'boolean') {
+        throw new ValidationError('Only yes/no categories can be routines');
+      }
+      if (OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(data.name)) {
+        throw new ValidationError(
+          'A reproductive custom category cannot be a routine.'
+        );
+      }
+    }
+    if (
+      isDelegatedActor(actingUserId, authenticatedUserId) &&
+      data.name &&
+      OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(data.name)
+    ) {
+      throw new Error(
+        'Forbidden: You do not have permission to create this custom category.'
+      );
+    }
+    const toCreate: CreateCustomCategoryData = {
+      ...data,
+      name: data.name,
+      user_id: authenticatedUserId, // Ensure user_id is set from authenticated user
+      created_by_user_id: actingUserId, // Use actingUserId for audit
+    };
     const { id, created } =
-      await measurementRepository.createCustomCategory(categoryData);
+      await measurementRepository.createCustomCategory(toCreate);
     if (!created) {
-      throw new CustomCategoryExistsError(categoryData.name);
+      throw new CustomCategoryExistsError(toCreate.name);
     }
     return { id };
   } catch (error) {
@@ -1399,13 +1637,12 @@ async function createCustomCategory(
   }
 }
 async function updateCustomCategory(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  authenticatedUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  id: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  updateData: any
+  authenticatedUserId: string,
+  id: string,
+  updateData: UpdateCustomCategoryData,
+  actingUserId?: string
 ) {
+  const actorUserId = actingUserId || authenticatedUserId;
   try {
     const categoryOwnerId =
       await measurementRepository.getCustomCategoryOwnerId(
@@ -1420,12 +1657,93 @@ async function updateCustomCategory(
         'Forbidden: You do not have permission to update this custom category.'
       );
     }
-    // Ensure `authenticatedUserId` is passed as `updatedByUserId` to the repository
+    const parsed = updateCustomCategoriesRequestSchema.safeParse(updateData);
+    if (!parsed.success) {
+      throw new ValidationError(
+        parsed.error.issues.map((issue) => issue.message).join(', ')
+      );
+    }
+    const data = parsed.data;
+    const categories =
+      await measurementRepository.getCustomCategories(authenticatedUserId);
+    const existing = (categories ?? []).find(
+      (cat: {
+        id: string;
+        name?: string;
+        data_type?: string | null;
+        is_routine?: boolean | null;
+        schedule_type?: string | null;
+        schedule_days_of_week?: number[] | null;
+        schedule_interval_days?: number | null;
+      }) => cat.id === id
+    );
+    // Validate the state the row will have after this update. An existing
+    // routine can keep is_routine omitted while data_type moves off boolean,
+    // which the database constraint would reject as a 500.
+    const finalIsRoutine = data.is_routine ?? existing?.is_routine ?? false;
+    const finalDataType = data.data_type ?? existing?.data_type;
+    // A rename can land on a reserved name, so check the name it will have.
+    const finalName = data.name ?? existing?.name;
+    if (finalIsRoutine) {
+      if (finalDataType !== 'boolean') {
+        throw new ValidationError('Only yes/no categories can be routines');
+      }
+      if (finalName && OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(finalName)) {
+        throw new ValidationError(
+          'A reproductive custom category cannot be a routine.'
+        );
+      }
+      // Omitted schedule fields keep their saved values and null clears
+      // them, so check the schedule the row will have.
+      const scheduleIssue = routineScheduleIssue({
+        schedule_type:
+          data.schedule_type !== undefined
+            ? data.schedule_type
+            : existing?.schedule_type,
+        schedule_days_of_week:
+          data.schedule_days_of_week !== undefined
+            ? data.schedule_days_of_week
+            : existing?.schedule_days_of_week,
+        schedule_interval_days:
+          data.schedule_interval_days !== undefined
+            ? data.schedule_interval_days
+            : existing?.schedule_interval_days,
+      });
+      if (scheduleIssue === 'weekdays_required') {
+        throw new ValidationError(
+          'weekdays are required for a specific-days schedule'
+        );
+      }
+      if (scheduleIssue === 'interval_required') {
+        throw new ValidationError(
+          'interval days are required for an every-n-days schedule'
+        );
+      }
+    }
+    if (data.name !== undefined) {
+      if (
+        isDelegatedActor(actorUserId, authenticatedUserId) &&
+        OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(data.name)
+      ) {
+        throw new Error(
+          'Forbidden: You do not have permission to rename a category to a reserved reproductive name.'
+        );
+      }
+      if (
+        existing?.name &&
+        OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(existing.name) &&
+        data.name !== existing.name
+      ) {
+        throw new Error(
+          'Forbidden: Built-in reproductive custom categories cannot be renamed; update display_name instead.'
+        );
+      }
+    }
     const updatedCategory = await measurementRepository.updateCustomCategory(
       id,
       authenticatedUserId,
-      authenticatedUserId,
-      updateData
+      actorUserId,
+      data
     );
     if (!updatedCategory) {
       throw new Error('Custom category not found or not authorized to update.');
@@ -1440,8 +1758,60 @@ async function updateCustomCategory(
     throw error;
   }
 }
+
+async function getRoutinesForDay(
+  authenticatedUserId: string,
+  targetUserId: string,
+  date: string
+) {
+  if (!isDayString(date)) {
+    throw new ValidationError('date must be a valid YYYY-MM-DD day.');
+  }
+  const ownerId = targetUserId || authenticatedUserId;
+  const routines = await habitRepository.getRoutinesForDay(ownerId, date);
+  return { date, routines };
+}
+
+async function logRoutine(
+  authenticatedUserId: string,
+  routineId: string,
+  date: string,
+  done: boolean
+) {
+  if (!isDayString(date)) {
+    throw new ValidationError('date must be a valid YYYY-MM-DD day.');
+  }
+  const habits = (await habitRepository.listHabits(
+    authenticatedUserId
+  )) as Array<{
+    id: string;
+    is_routine?: boolean | null;
+  }>;
+  const routine = habits.find((habit) => habit.id === routineId);
+  if (!routine || !routine.is_routine) {
+    throw new Error('Routine not found.');
+  }
+  await habitRepository.upsertHabitLog(
+    authenticatedUserId,
+    routineId,
+    date,
+    done ? 'true' : 'false',
+    { requireRoutine: true }
+  );
+  const routineState = await habitRepository.getRoutineForDay(
+    authenticatedUserId,
+    routineId,
+    date
+  );
+  return { id: routineId, date, done, routine: routineState };
+}
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function deleteCustomCategory(authenticatedUserId: any, id: any) {
+async function deleteCustomCategory(
+  authenticatedUserId: any,
+  id: any,
+  actingUserId?: string
+) {
+  const actorUserId = actingUserId || authenticatedUserId;
   try {
     const categoryOwnerId =
       await measurementRepository.getCustomCategoryOwnerId(
@@ -1455,6 +1825,21 @@ async function deleteCustomCategory(authenticatedUserId: any, id: any) {
       throw new Error(
         'Forbidden: You do not have permission to delete this custom category.'
       );
+    }
+    if (isDelegatedActor(actorUserId, authenticatedUserId)) {
+      const categories =
+        await measurementRepository.getCustomCategories(authenticatedUserId);
+      const existing = categories.find(
+        (cat: { id: string; name?: string }) => cat.id === id
+      );
+      if (
+        !existing?.name ||
+        OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(existing.name)
+      ) {
+        throw new Error(
+          'Forbidden: You do not have permission to delete this custom category.'
+        );
+      }
     }
     const success = await measurementRepository.deleteCustomCategory(
       id,
@@ -1481,7 +1866,8 @@ async function getCustomMeasurementEntries(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   orderBy: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  filterObj: any
+  filterObj: any,
+  actorUserId?: string
 ) {
   // Renamed 'filter' to 'filterObj' for clarity
   try {
@@ -1492,7 +1878,11 @@ async function getCustomMeasurementEntries(
       orderBy,
       filterObj
     ); // Pass filterObj
-    return entries;
+    return await filterEntriesForActor(
+      actorUserId ?? authenticatedUserId,
+      authenticatedUserId,
+      entries
+    );
   } catch (error) {
     log(
       'error',
@@ -1510,12 +1900,14 @@ async function getCustomMeasurementTimelineEntries(
 ) {
   const timezone = await loadUserTimezone(targetUserId);
   const { start, end } = dayToUtcRange(date, timezone);
-  return measurementRepository.getCustomMeasurementTimelineEntries(
-    targetUserId,
-    authenticatedUserId,
-    start,
-    end
-  );
+  const entries =
+    await measurementRepository.getCustomMeasurementTimelineEntries(
+      targetUserId,
+      authenticatedUserId,
+      start,
+      end
+    );
+  return filterEntriesForActor(authenticatedUserId, targetUserId, entries);
 }
 
 async function getCustomMeasurementEntriesByDate(
@@ -1532,7 +1924,11 @@ async function getCustomMeasurementEntriesByDate(
         targetUserId,
         date
       );
-    return entries;
+    return await filterEntriesForActor(
+      authenticatedUserId,
+      targetUserId,
+      entries
+    );
   } catch (error) {
     log(
       'error',
@@ -1549,10 +1945,16 @@ async function getCustomMeasurementEntriesByDateRange(
   endDate: string
 ) {
   try {
-    return await measurementRepository.getCustomMeasurementEntriesByDateRange(
+    const entries =
+      await measurementRepository.getCustomMeasurementEntriesByDateRange(
+        targetUserId,
+        startDate,
+        endDate
+      );
+    return await filterEntriesForActor(
+      authenticatedUserId,
       targetUserId,
-      startDate,
-      endDate
+      entries
     );
   } catch (error) {
     log(
@@ -1581,7 +1983,11 @@ async function getLatestManualCustomEntriesOnOrBeforeDate(
         targetUserId,
         date
       );
-    return entries;
+    return await filterEntriesForActor(
+      authenticatedUserId,
+      targetUserId,
+      entries
+    );
   } catch (error) {
     log(
       'error',
@@ -1631,6 +2037,13 @@ async function getCustomMeasurementsByDateRange(
   endDate: any
 ) {
   try {
+    if (isDelegatedActor(authenticatedUserId, userId)) {
+      const { knownIds, ownerOnlyIds } =
+        await getCategoryClassificationSets(userId);
+      if (!knownIds.has(categoryId) || ownerOnlyIds.has(categoryId)) {
+        return [];
+      }
+    }
     const measurements =
       await measurementRepository.getCustomMeasurementsByDateRange(
         userId,
@@ -1706,17 +2119,19 @@ async function processSleepEntry(
       awake_sleep_seconds,
       ...rest
     } = sleepEntryData;
-    // If no stage events are provided, create a default "light sleep" stage. We do NOT
+    // If no stage events are provided, create one "asleep, stage unspecified"
+    // stage for the night (#4126): the source said the person slept but not
+    // how, so it counts as time asleep without claiming light sleep. We do NOT
     // run overlap-delete in this path — the synthetic default would wipe legitimate
     // pre-existing stages stored from earlier real syncs.
     if (!stage_events || stage_events.length === 0) {
       log(
         'info',
-        `No sleep stage events provided for entry on ${entry_date}. Creating default 'light' sleep stage.`
+        `No sleep stage events provided for entry on ${entry_date}. Creating default 'asleep' sleep stage.`
       );
       stage_events = [
         {
-          stage_type: 'light',
+          stage_type: 'asleep',
           start_time: bedtime,
           end_time: wake_time,
           duration_in_seconds: duration_in_seconds,
@@ -1958,10 +2373,20 @@ async function upsertCustomMeasurementEntry(
     const categories =
       await measurementRepository.getCustomCategories(authenticatedUserId);
     const category = categories.find(
-      (cat: { id: string; frequency: string }) => cat.id === category_id
+      (cat: { id: string; frequency: string; name?: string }) =>
+        cat.id === category_id
     );
     if (!category) {
       throw new Error(`Custom category with ID ${category_id} not found.`);
+    }
+    if (
+      isDelegatedActor(actingUserId, authenticatedUserId) &&
+      category.name &&
+      OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(category.name)
+    ) {
+      throw new Error(
+        'Forbidden: You do not have permission to modify this custom category.'
+      );
     }
     const userTimezone =
       payload.timezone && isValidTimeZone(payload.timezone)
@@ -1991,7 +2416,12 @@ async function upsertCustomMeasurementEntry(
   }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function deleteCustomMeasurementEntry(authenticatedUserId: any, id: any) {
+async function deleteCustomMeasurementEntry(
+  authenticatedUserId: any,
+  id: any,
+  actingUserId?: string
+) {
+  const actorUserId = actingUserId || authenticatedUserId;
   try {
     const entryOwnerId =
       await measurementRepository.getCustomMeasurementOwnerId(
@@ -2005,6 +2435,18 @@ async function deleteCustomMeasurementEntry(authenticatedUserId: any, id: any) {
       throw new Error(
         'Forbidden: You do not have permission to delete this custom measurement entry.'
       );
+    }
+    if (isDelegatedActor(actorUserId, authenticatedUserId)) {
+      const categoryName =
+        await measurementRepository.getCustomMeasurementCategoryName(
+          id,
+          authenticatedUserId
+        );
+      if (!categoryName || OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(categoryName)) {
+        throw new Error(
+          'Forbidden: You do not have permission to delete this custom measurement entry.'
+        );
+      }
     }
     const success = await measurementRepository.deleteCustomMeasurement(
       id,
@@ -2149,6 +2591,14 @@ async function deleteWaterIntakeLogEntry(
         });
     }
 
+    if (deleted.food_entry_meal_id) {
+      await deleteLoggedDrinkMeal(
+        authenticatedUserId,
+        actingUserId,
+        deleted.food_entry_meal_id
+      );
+    }
+
     // 4. Recompute the daily total from what's left in water_intake_entries
     // (SUM-from-source-of-truth), rather than subtracting the deleted row's
     // amount as an incremental delta.
@@ -2230,7 +2680,21 @@ async function updateWaterIntakeLogTime(
 
 export { updateWaterIntakeLogTime };
 
+async function getFirstMeasurementDay(userId: string): Promise<string | null> {
+  try {
+    return await measurementRepository.getFirstMeasurementDay(userId);
+  } catch (error) {
+    log(
+      'error',
+      `Error fetching the first measurement day for user ${userId}:`,
+      error
+    );
+    throw error;
+  }
+}
+
 export default {
+  getFirstMeasurementDay,
   processHealthData,
   getWaterIntake,
   getWaterIntakeByDateRange,
@@ -2251,6 +2715,8 @@ export default {
   createCustomCategory,
   updateCustomCategory,
   deleteCustomCategory,
+  getRoutinesForDay,
+  logRoutine,
   getCustomMeasurementEntries,
   getCustomMeasurementEntriesByDate,
   getCustomMeasurementTimelineEntries,

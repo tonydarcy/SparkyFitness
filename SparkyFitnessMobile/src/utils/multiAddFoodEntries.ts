@@ -79,7 +79,7 @@ export interface MultiAddDraft {
   mealTypeId: string;
   /** Calendar-day string (YYYY-MM-DD) the entries are logged to. */
   entryDate: string;
-  /** Local 'HH:MM' entry time shared by every row; empty or absent means none. */
+  /** Time of day ('HH:MM') for every entry of the batch; '' or absent logs none (#2731). */
   entryTime?: string;
 }
 
@@ -121,6 +121,9 @@ function snapshotNutrition(food: FoodItem): Partial<CreateFoodEntryPayload> {
     if (value !== undefined) {
       snapshot[nutrientKey] = value;
     }
+  }
+  if (variant.added_sugars !== undefined) {
+    snapshot.added_sugars = variant.added_sugars;
   }
   if (variant.custom_nutrients != null) {
     snapshot.custom_nutrients = variant.custom_nutrients;

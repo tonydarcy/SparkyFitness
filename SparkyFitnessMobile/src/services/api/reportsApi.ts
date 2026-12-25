@@ -2,6 +2,7 @@ import {
   adaptiveTdeeRangeResponseSchema,
   type AdaptiveTdeeRangeResponse,
   type AdaptiveTdeeResult,
+  type DailyScoresRangeResponse,
   type DailyScoresResponse,
   type ExerciseDashboardSummary,
   type RunningEstimatesResponse,
@@ -13,6 +14,9 @@ import {
   type TrainingLoad,
 } from '@workspace/shared';
 import { apiFetch } from './apiClient';
+import { getCacheRow, putCacheRows } from '../../offline/cacheStore';
+import { CACHE_COLLECTIONS } from '../../offline/collections';
+import { withOfflineFallback } from '../../offline/withOfflineFallback';
 
 export interface NutritionTrendPoint {
   date: string;
@@ -36,6 +40,7 @@ export interface NutritionTrendPoint {
   caffeine_mg: number;
   water_ml: number;
   alcohol_g: number;
+  added_sugars: number;
   [customNutrient: string]: string | number;
 }
 
@@ -95,6 +100,19 @@ export const fetchDailyScores = (date: string): Promise<DailyScoresResponse> =>
     operation: 'fetch daily scores',
   });
 
+/** Recovery, Strain and Sleep for every day from `start` to `end` (at most 31 days). */
+export const fetchDailyScoresRange = (
+  start: string,
+  end: string
+): Promise<DailyScoresRangeResponse> =>
+  apiFetch<DailyScoresRangeResponse>({
+    endpoint: `/api/reports/daily-scores/range?start=${encodeURIComponent(
+      start
+    )}&end=${encodeURIComponent(end)}`,
+    serviceName: 'Reports API',
+    operation: 'fetch daily scores range',
+  });
+
 export const fetchFitnessFatigue = (): Promise<FitnessFatigueResponse> =>
   apiFetch<FitnessFatigueResponse>({
     endpoint: '/api/reports/fitness-fatigue',
@@ -140,7 +158,10 @@ export const fetchAdaptiveTdee = (date: string): Promise<AdaptiveTdeeResult> =>
     operation: 'fetch adaptive TDEE',
   });
 
-export const fetchTrainingCalendar = (
+export const trainingCalendarCacheKey = (start: string, end: string) =>
+  `${start}_${end}`;
+
+export const fetchTrainingCalendarFromServer = (
   start: string,
   end: string
 ): Promise<TrainingCalendarResponse> =>
@@ -150,4 +171,26 @@ export const fetchTrainingCalendar = (
     )}&end=${encodeURIComponent(end)}`,
     serviceName: 'Reports API',
     operation: 'fetch training calendar',
+  });
+
+/** Answers from the phone's copy of that range when the server is away. */
+export const fetchTrainingCalendar = (
+  start: string,
+  end: string
+): Promise<TrainingCalendarResponse> =>
+  withOfflineFallback<TrainingCalendarResponse>({
+    fetch: () => fetchTrainingCalendarFromServer(start, end),
+    store: (db, serverConfigId, value) =>
+      putCacheRows(db, serverConfigId, CACHE_COLLECTIONS.trainingCalendar, [
+        { key: trainingCalendarCacheKey(start, end), payload: value },
+      ]),
+    read: async (db, serverConfigId) => {
+      const row = await getCacheRow(
+        db,
+        serverConfigId,
+        CACHE_COLLECTIONS.trainingCalendar,
+        trainingCalendarCacheKey(start, end)
+      );
+      return row ? (row.payload as TrainingCalendarResponse) : null;
+    },
   });

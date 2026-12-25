@@ -1,23 +1,52 @@
 import {
+  NO_ADAPTIVE_ADJUSTMENT,
+  adaptiveAdjustmentForMode,
+  adaptiveAdjustmentForProgression,
   adaptiveWeightStepKg,
-  applyAdaptiveLoadFactorKg,
   calculateDropSetWeightsKg,
   calculateRampedWeightKg,
+  decideAdaptiveAdjustment,
+  distributeProgressionReps,
+  evaluateProgression,
   findDropSetBaseIndex,
+  gymWeightStepsFor,
   instantHourMinute,
+  isWarmupOrDropSetType,
+  isWarmupSetType,
   isWeightRampActive,
+  keyLiveStartInputs,
+  liveExerciseConfigFromPreset,
+  makeDefaultStartSet,
+  progressionIncrementKgFor,
+  progressionLoadFactorFor,
+  resolveAssumedSetValues,
   resolveExerciseModality,
+  resolveLiveSetTargets,
   setsDurationMinutes,
+  snapToWeightStep,
+  storedWeightInUnit,
   weightRampStepIndexes,
+  withWarmupScaling,
+  workoutWeightUnit,
   type AdaptiveAdjustment,
   type AdaptiveAdjustmentKind,
   type AdaptiveReason,
   type CreatePresetSessionRequest,
+  type ExerciseCoachingSignal,
   type ExerciseModality,
+  type ExerciseProgressionConfig,
+  type ExerciseRecentSessionSet,
+  type GymWeightSource,
+  type LiveAssumeSources,
+  type LiveExerciseConfig,
+  type LiveSetTargets,
+  type PlateInventoryConfig,
   type PresetExerciseMachine,
   type PresetSessionResponse,
+  type SetTargetExercise,
   type UpdatePresetSessionRequest,
   type WorkoutFormat,
+  emomRoundCount,
 } from '@workspace/shared';
 import type { WorkoutPresetCreateRequest } from '@workspace/shared';
 import type { WorkoutPreset, WorkoutPresetSet } from '@/types/workout';
@@ -30,7 +59,7 @@ import { generateClientId } from '@/utils/generateClientId';
 
 export const DEFAULT_REST_SECONDS = 90;
 export const WORKOUT_PLAYBACK_SET_GRID_CLASSES =
-  'grid w-full min-w-[48rem] grid-cols-4 gap-2 sm:grid-cols-[7rem_10rem_5rem_6rem_6rem_8rem] sm:gap-x-6 sm:gap-y-2';
+  'grid w-full grid-cols-4 gap-2 sm:min-w-[48rem] sm:grid-cols-[7rem_10rem_5rem_6rem_6rem_8rem] sm:gap-x-6 sm:gap-y-2';
 
 export type WorkoutPlaybackRestState = 'idle' | 'running' | 'paused';
 
@@ -54,6 +83,8 @@ export interface WorkoutPlaybackExerciseDraft {
    */
   entry_id?: string;
   modality?: ExerciseModality;
+  /** How logged weight and reps count toward volume (#3157); absent = total. */
+  load_convention?: string | null;
   /** Gym machine from the preset (#3990), shown under the exercise name. */
   machine?: PresetExerciseMachine | null;
   image_url?: string;
@@ -74,12 +105,11 @@ export interface WorkoutPlaybackExerciseDraft {
     | 'fixed'
     | 'step_load'
     | 'manual'
-    | 'double'
+    | 'double_progression'
     | 'triple'
     | string
     | null;
   rep_goal?: number | null;
-  rep_range_min?: number | null;
   increment_type?: 'weight' | 'reps' | string | null;
   increment_value?: number | null;
   equipment_brand?: string | null;
@@ -96,6 +126,9 @@ export interface WorkoutPlaybackExerciseDraft {
   deload_percent?: number | null;
   amrap_bonus_reps?: number | null;
   amrap_bonus_multiplier?: number | null;
+  /** Double / triple progression: bottom of the rep range and the rep step. */
+  rep_range_min?: number | null;
+  rep_step?: number | null;
   /**
    * The first working set's weight when the ramp was applied (kg). Sets added
    * later continue the ramp from it, never from a weight typed today.
@@ -501,6 +534,10 @@ export function createWorkoutPlaybackDraftFromPreset(
           exercise.modality ?? exercise.exercise?.modality,
           exercise.category ?? exercise.exercise?.category
         ),
+        load_convention:
+          exercise.load_convention ??
+          exercise.exercise?.load_convention ??
+          null,
         notes:
           'notes' in exercise
             ? ((exercise as { notes?: string | null }).notes ?? null)
@@ -552,34 +589,52 @@ export function createWorkoutPlaybackDraftFromPreset(
         deload_percent: optionalNumber(exercise.deload_percent),
         amrap_bonus_reps: optionalNumber(exercise.amrap_bonus_reps),
         amrap_bonus_multiplier: optionalNumber(exercise.amrap_bonus_multiplier),
+        rep_range_min: optionalNumber(exercise.rep_range_min),
+        rep_step: optionalNumber(exercise.rep_step),
         sets: (() => {
-          let baseSets = exercise.sets;
-          if (baseSets.length > 0) {
-            if (preset.workout_format === 'tabata' && baseSets.length < 8) {
-              baseSets = Array.from({ length: 8 }, (_, i) => {
+          // An exercise saved without sets starts with one empty set, as on
+          // mobile and the server (#4172), so it still gets its targets. The
+          // web's set type picker names a normal set 'Working Set'.
+          let baseSets: WorkoutPresetSet[] =
+            exercise.sets.length > 0
+              ? exercise.sets
+              : [
+                  {
+                    ...makeDefaultStartSet(
+                      1,
+                      resolveExerciseModality(
+                        exercise.modality ?? exercise.exercise?.modality,
+                        exercise.category ?? exercise.exercise?.category
+                      ),
+                      DEFAULT_REST_SECONDS
+                    ),
+                    set_type: 'Working Set',
+                  },
+                ];
+          if (preset.workout_format === 'tabata' && baseSets.length < 8) {
+            baseSets = Array.from({ length: 8 }, (_, i) => {
+              const templateSet = baseSets[i % baseSets.length]!;
+              return {
+                ...templateSet,
+                set_number: i + 1,
+                duration: templateSet.duration ?? 20,
+                rest_time: templateSet.rest_time ?? 10,
+              };
+            });
+          } else if (
+            preset.workout_format === 'emom' &&
+            preset.time_cap_seconds != null &&
+            preset.time_cap_seconds >= 60
+          ) {
+            const emomRounds = emomRoundCount(preset.time_cap_seconds);
+            if (emomRounds > baseSets.length) {
+              baseSets = Array.from({ length: emomRounds }, (_, i) => {
                 const templateSet = baseSets[i % baseSets.length]!;
                 return {
                   ...templateSet,
                   set_number: i + 1,
-                  duration: templateSet.duration ?? 20,
-                  rest_time: templateSet.rest_time ?? 10,
                 };
               });
-            } else if (
-              preset.workout_format === 'emom' &&
-              preset.time_cap_seconds != null &&
-              preset.time_cap_seconds >= 60
-            ) {
-              const emomRounds = Math.floor(preset.time_cap_seconds / 60);
-              if (emomRounds > baseSets.length) {
-                baseSets = Array.from({ length: emomRounds }, (_, i) => {
-                  const templateSet = baseSets[i % baseSets.length]!;
-                  return {
-                    ...templateSet,
-                    set_number: i + 1,
-                  };
-                });
-              }
             }
           }
 
@@ -825,7 +880,8 @@ function nextRampedWeight(
     base,
     step,
     ramp,
-    weightUnit === 'kg' ? 'kg' : 'lbs'
+    weightUnit === 'kg' ? 'kg' : 'lbs',
+    exercise.machine?.weight_stack
   );
 }
 
@@ -890,45 +946,528 @@ export function addWorkoutSetToExercise(
   return touchDraft(nextDraft);
 }
 
+/** Two set lists with the same sets, field for field. */
+function sameSets(
+  a: readonly WorkoutPlaybackSetDraft[],
+  b: readonly WorkoutPlaybackSetDraft[]
+): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  return a.every((set, index) => {
+    const other = b[index];
+    if (set === other) return true;
+    if (other === undefined) return false;
+    const keys = new Set([...Object.keys(set), ...Object.keys(other)]);
+    return [...keys].every(
+      (key) =>
+        set[key as keyof WorkoutPlaybackSetDraft] ===
+        other[key as keyof WorkoutPlaybackSetDraft]
+    );
+  });
+}
+
 /**
- * Pre-fill the exercise's per-set ramp: the first working set keeps its
- * weight (the preset's, or the progression-bumped one) and each later working
- * set steps by `ramp_increment` kg from it, rounded to a loadable weight in
- * the lifter's unit. Warm-up and drop sets are skipped, completed sets are
- * never rewritten, and the base is never what was lifted today — this runs
- * once when the draft loads, not as sets are logged. Returns the same object
+ * The load pass's results put into the draft as it is now. The pass waits on
+ * the network while the player stays usable. An exercise whose sets the lifter
+ * changed after it started (a set logged or edited, the exercise replaced,
+ * moved or removed) keeps what the lifter did. Any other exercise takes the
+ * fields the pass changed and keeps the rest as they are now, so moving
+ * between its sets (which stamps its start time) loses nothing.
+ */
+export function mergeLoadAdjustments(
+  current: readonly WorkoutPlaybackExerciseDraft[],
+  started: readonly WorkoutPlaybackExerciseDraft[],
+  adjusted: readonly WorkoutPlaybackExerciseDraft[]
+): WorkoutPlaybackExerciseDraft[] {
+  return current.map((exercise, index) => {
+    const before = started[index];
+    const result = adjusted[index];
+    if (before === undefined || result === undefined) return exercise;
+    if (exercise === before) return result;
+    if (
+      exercise.exercise_id !== before.exercise_id ||
+      !sameSets(exercise.sets, before.sets)
+    ) {
+      return exercise;
+    }
+    const merged: WorkoutPlaybackExerciseDraft = { ...exercise };
+    for (const key of Object.keys(result) as (keyof typeof result)[]) {
+      if (result[key] !== before[key]) {
+        Object.assign(merged, { [key]: result[key] });
+      }
+    }
+    return merged;
+  });
+}
+
+/**
+ * What a draft exercise's targets are worked out from (#4172): the sets of
+ * this exercise's most recent prior session, the sessions before it (newest
+ * first, for counting consecutive failures) and its adaptive coaching signal.
+ * All empty for an exercise with no history.
+ */
+export interface DraftExerciseHistory {
+  previousSets?: readonly ExerciseRecentSessionSet[];
+  earlierSessions?: readonly (readonly ExerciseRecentSessionSet[])[];
+  signal?: ExerciseCoachingSignal | null;
+}
+
+/** The workout-wide inputs of {@link resolveDraftExerciseTargets}. */
+export interface DraftTargetOptions {
+  /** The account's weight unit preference (`kg`, `lbs`, `st_lbs`). */
+  weightUnit: string | null | undefined;
+  workoutFormat: WorkoutFormat;
+  /** The plate inventory, for a barbell exercise's empty bar. */
+  inventory: Pick<PlateInventoryConfig, 'unit' | 'bars'> | null;
+  /**
+   * Active gym profile dumbbells/machine stacks; used as a fallback when the
+   * preset exercise has no linked machine `weight_stack` (#4098).
+   */
+  activeGym?: GymWeightSource | null;
+}
+
+/** One exercise's targets, with and without adaptive coaching. */
+export interface DraftExerciseTargets {
+  /** The exercise with its targets, adaptive coaching applied. */
+  exercise: WorkoutPlaybackExerciseDraft;
+  /** The same targets without adaptive coaching ("use my usual"). */
+  usual: WorkoutPlaybackExerciseDraft;
+  /** The adaptive adjustment that went into `exercise`. */
+  adaptive: AdaptiveAdjustment;
+  /** Kg the progression engine itself adds, before adaptive coaching. */
+  engineIncrementKg: number | null;
+}
+
+const PROGRESSION_MODES = [
+  'rep_goal',
+  'fixed',
+  'step_load',
+  'manual',
+  'double_progression',
+] as const;
+
+/** The preset's progression and ramp settings the draft exercise carries. */
+function draftExerciseConfig(
+  exercise: WorkoutPlaybackExerciseDraft
+): LiveExerciseConfig {
+  const mode = PROGRESSION_MODES.find((m) => m === exercise.progression_mode);
+  return liveExerciseConfigFromPreset({
+    machine: exercise.machine ?? null,
+    progression_mode: mode ?? null,
+    rep_goal: exercise.rep_goal ?? null,
+    increment_type:
+      exercise.increment_type === 'weight' || exercise.increment_type === 'reps'
+        ? exercise.increment_type
+        : null,
+    increment_value: exercise.increment_value ?? null,
+    equipment_brand: exercise.equipment_brand ?? null,
+    ramp_increment: exercise.ramp_increment ?? null,
+    failures_allowed: exercise.failures_allowed ?? null,
+    deload_percent: exercise.deload_percent ?? null,
+    amrap_bonus_reps: exercise.amrap_bonus_reps ?? null,
+    amrap_bonus_multiplier: exercise.amrap_bonus_multiplier ?? null,
+    rep_range_min: exercise.rep_range_min ?? null,
+    rep_step: exercise.rep_step ?? null,
+  });
+}
+
+const KG_PER_LB = 0.45359237;
+
+function displayUnitToKg(weight: number, unit: 'kg' | 'lbs'): number {
+  return unit === 'lbs' ? Math.round(weight * KG_PER_LB * 100) / 100 : weight;
+}
+
+/**
+ * Fallback to the active gym profile's machine stacks / dumbbell rack when
+ * the preset exercise has no linked gym machine weight stack (#4098).
+ * Upstream's `machine.weight_stack` always takes precedence when present.
+ */
+function snapTargetsToActiveGym(
+  exercise: WorkoutPlaybackExerciseDraft,
+  targets: LiveSetTargets,
+  unit: 'kg' | 'lbs',
+  activeGym: GymWeightSource | null | undefined
+): LiveSetTargets {
+  if (exercise.machine?.weight_stack || !activeGym) return targets;
+  const steps = gymWeightStepsFor(
+    activeGym,
+    exercise.exercise_id,
+    exercise.equipment,
+    unit
+  );
+  if (!steps || steps.length === 0) return targets;
+  const direction: 'up' | 'down' | null =
+    (targets.progressionLoadFactor != null &&
+      targets.progressionLoadFactor < 1) ||
+    targets.adaptive.loadFactor < 1
+      ? 'down'
+      : targets.progressionIncrementKg != null &&
+          targets.progressionIncrementKg > 0
+        ? 'up'
+        : null;
+  if (!direction) return targets;
+  const values = targets.values.map((val, index) => {
+    const setType = exercise.sets[index]?.set_type;
+    if (isWarmupSetType(setType) || val.weight == null || !(val.weight > 0)) {
+      return val;
+    }
+    const inUnit = storedWeightInUnit(val.weight, unit);
+    const snapped = snapToWeightStep(inUnit, steps, direction);
+    return snapped === inUnit
+      ? val
+      : { ...val, weight: displayUnitToKg(snapped, unit) };
+  });
+  return { ...targets, values };
+}
+
+/**
+ * Evaluate and resolve targets for fork's `'triple'` progression mode:
+ * climbs reps across a range, appends a working set (up to +2) before adding
+ * load, then drops back to the bottom of the range. Respects machine stacks,
+ * active gym fallback, warm-up scaling, ramps, and adaptive coaching.
+ */
+function resolveTripleDraftExerciseTargets(
+  exercise: WorkoutPlaybackExerciseDraft,
+  history: DraftExerciseHistory,
+  options: DraftTargetOptions,
+  unit: 'kg' | 'lbs',
+  config: LiveExerciseConfig,
+  warmupConfig: LiveExerciseConfig
+): DraftExerciseTargets {
+  const workingSets = exercise.sets.filter(
+    (s) => !isWarmupOrDropSetType(s.set_type)
+  );
+  const workingSetCount = workingSets.length;
+  const setTypeOf = (
+    s: ExerciseRecentSessionSet & { set_type?: string | null }
+  ) => s.set_type ?? s.setType;
+  const workingSetsOf = (
+    session: readonly ExerciseRecentSessionSet[] | undefined
+  ) => (session ?? []).filter((s) => !isWarmupSetType(setTypeOf(s)));
+  const toHistory = (session: readonly ExerciseRecentSessionSet[]) =>
+    session.map((s, idx) => ({
+      setNumber: idx + 1,
+      reps: s.reps ?? 0,
+      weight: s.weight ? storedWeightInUnit(s.weight, unit) : 0,
+      setType: setTypeOf(s) ?? null,
+    }));
+  const baseWeightOf = (session: readonly ExerciseRecentSessionSet[]) =>
+    session[0]?.weight ? storedWeightInUnit(session[0].weight, unit) : 0;
+
+  const workingPreviousSets = workingSetsOf(history.previousSets);
+  const earlier = (history.earlierSessions ?? [])
+    .map(workingSetsOf)
+    .filter((session) => session.length > 0)
+    .map((session) => ({
+      baseWeight: baseWeightOf(session),
+      sets: toHistory(session),
+    }));
+
+  const tripleConfig: ExerciseProgressionConfig = {
+    progressionMode: 'triple',
+    targetSets: workingSetCount || 3,
+    repGoal: config.rep_goal,
+    repRangeMin: config.rep_range_min ?? null,
+    incrementType: 'weight',
+    incrementValue: storedWeightInUnit(config.increment_value ?? 2.5, unit),
+    equipmentBrand: config.equipment_brand ?? null,
+    failuresAllowed: config.failures_allowed ?? null,
+    deloadPercent: config.deload_percent ?? null,
+    amrapBonusReps: config.amrap_bonus_reps ?? null,
+    amrapBonusMultiplier: config.amrap_bonus_multiplier ?? null,
+    weightUnit: unit,
+    machineStack: config.machine?.weight_stack ?? null,
+  };
+  const progression = evaluateProgression(
+    tripleConfig,
+    workingPreviousSets.length > 0
+      ? {
+          baseWeight: baseWeightOf(workingPreviousSets),
+          sets: toHistory(workingPreviousSets),
+          earlierSessions: earlier,
+        }
+      : null
+  );
+  const progressionLoadFactor = progressionLoadFactorFor(progression);
+  const engineIncrementKg = progressionIncrementKgFor(config, progression);
+  const clockDriven = options.workoutFormat !== 'standard';
+  const rampActive = !clockDriven && isWeightRampActive(config.ramp_increment);
+
+  const buildVariant = (declined: boolean) => {
+    const baseAdaptive =
+      clockDriven || declined || exercise.exercise_id == null
+        ? NO_ADAPTIVE_ADJUSTMENT
+        : adaptiveAdjustmentForMode(
+            decideAdaptiveAdjustment(history.signal ?? null),
+            'triple'
+          );
+    const adaptive = adaptiveAdjustmentForProgression(
+      baseAdaptive,
+      progression
+    );
+    const progressionIncrementKg = adaptive.blockIncrease
+      ? null
+      : adaptive.addIncrement && engineIncrementKg == null
+        ? config.increment_value != null
+          ? Number(config.increment_value)
+          : adaptiveWeightStepKg(unit)
+        : engineIncrementKg;
+    const progressionRepTargets = adaptive.blockIncrease
+      ? null
+      : distributeProgressionReps(progression, 'triple', workingSetCount);
+
+    let variantExercise = exercise;
+    if (
+      progression.status === 'PROGRESSION_SET_INCREASE' &&
+      progression.suggestedSets != null &&
+      progression.suggestedSets > workingSetCount &&
+      !adaptive.blockIncrease
+    ) {
+      const lastWorking = [...exercise.sets]
+        .reverse()
+        .find((s) => !isWarmupOrDropSetType(s.set_type));
+      if (lastWorking) {
+        const extraCount = progression.suggestedSets - workingSetCount;
+        variantExercise = {
+          ...exercise,
+          sets: [
+            ...exercise.sets,
+            ...Array.from({ length: extraCount }, (_, i) => ({
+              ...lastWorking,
+              set_number: exercise.sets.length + i + 1,
+              completed: false,
+              completed_at: null,
+            })),
+          ],
+        };
+      }
+    }
+
+    const sessionSets = variantExercise.sets.map((set, index) => ({
+      id: String(index),
+      set_type: set.set_type ?? null,
+      weight: null,
+      reps: null,
+      duration: null,
+      distance: null,
+    }));
+    const plannedBySetId = Object.fromEntries(
+      variantExercise.sets.map((set, index) => [
+        String(index),
+        {
+          weight: set.weight ?? null,
+          reps: set.reps ?? null,
+          duration: set.duration ?? null,
+          distance: set.distance ?? null,
+        },
+      ])
+    );
+    const values = resolveAssumedSetValues(
+      sessionSets,
+      history.previousSets,
+      plannedBySetId,
+      {
+        progressionIncrementKg,
+        progressionRepTargets,
+        rampIncrementKg: clockDriven ? null : (config.ramp_increment ?? null),
+        weightUnit: unit,
+        adaptiveLoadFactor: adaptive.loadFactor,
+        warmupOptions: {
+          increment: warmupConfig.warmup_increment ?? undefined,
+          barWeightKg: warmupConfig.warmup_bar_kg ?? undefined,
+        },
+        progressionLoadFactor,
+        machineStack: config.machine?.weight_stack ?? null,
+      }
+    );
+    const liveTargets = snapTargetsToActiveGym(
+      variantExercise,
+      {
+        values,
+        progression,
+        adaptive,
+        progressionIncrementKg,
+        progressionLoadFactor,
+      },
+      unit,
+      options.activeGym
+    );
+    return {
+      exercise: withTargets(
+        variantExercise,
+        liveTargets,
+        rampActive,
+        clockDriven
+      ),
+      adaptive,
+    };
+  };
+
+  const adaptedVariant = buildVariant(false);
+  const usualVariant = buildVariant(true);
+  return {
+    exercise: adaptedVariant.exercise,
+    usual: usualVariant.exercise,
+    adaptive: adaptedVariant.adaptive,
+    engineIncrementKg,
+  };
+}
+
+/**
+ * The exercise's sets as `resolveLiveSetTargets` resolved them: each set's
+ * weight, reps, duration and distance replaced by its target, and the ramp's
+ * base weight kept for sets added later. The plan is one of the sources, so a
+ * field only empties when nothing (plan, history or the set before) gives it
+ * a value, or when a saved warm-up has no loadable step under today's working
+ * weight. In a clock-driven workout (`clockDriven`) the planned work time and
+ * reps stay, since the interval timer runs on them. Returns the same object
  * when nothing changes.
  */
-export function applyWeightRampToDraftExercise(
+function withTargets(
   exercise: WorkoutPlaybackExerciseDraft,
-  weightUnit: string
+  targets: LiveSetTargets,
+  rampActive: boolean,
+  clockDriven: boolean
 ): WorkoutPlaybackExerciseDraft {
-  const ramp = exercise.ramp_increment;
-  if (!isWeightRampActive(ramp)) {
-    return exercise;
-  }
-  const steps = weightRampStepIndexes(exercise.sets);
-  const baseWeight = exercise.sets[steps.indexOf(0)]?.weight;
-  if (baseWeight == null || baseWeight <= 0) {
-    return exercise;
-  }
-  const unit = weightUnit === 'kg' ? 'kg' : 'lbs';
-  let changed = exercise.ramp_base_weight !== baseWeight;
+  let changed = false;
   const sets = exercise.sets.map((set, index) => {
-    const step = steps[index];
-    if (step == null || step === 0 || set.completed) {
-      return set;
-    }
-    const weight = calculateRampedWeightKg(baseWeight, step, ramp, unit);
-    if (weight === set.weight) {
+    const target = targets.values[index];
+    if (target == null) return set;
+    const next = {
+      ...set,
+      weight: target.weight,
+      // A clock-driven workout's timer runs on the plan's work time and reps,
+      // as the mobile interval timer does, not on last session's.
+      reps: clockDriven ? set.reps : target.reps,
+      duration: clockDriven
+        ? (set.duration ?? null)
+        : (target.duration ?? null),
+      distance: target.distance ?? null,
+    };
+    if (
+      next.weight === set.weight &&
+      next.reps === set.reps &&
+      next.duration === (set.duration ?? null) &&
+      next.distance === (set.distance ?? null)
+    ) {
       return set;
     }
     changed = true;
-    return { ...set, weight };
+    return next;
   });
-  return changed
-    ? { ...exercise, sets, ramp_base_weight: baseWeight }
-    : exercise;
+  const rampBase = rampActive
+    ? (sets[weightRampStepIndexes(sets).indexOf(0)]?.weight ?? null)
+    : null;
+  const rampBaseWeight = rampBase != null && rampBase > 0 ? rampBase : null;
+  if (rampBaseWeight != null && rampBaseWeight !== exercise.ramp_base_weight) {
+    changed = true;
+  }
+  if (!changed) return exercise;
+  return rampBaseWeight != null
+    ? { ...exercise, sets, ramp_base_weight: rampBaseWeight }
+    : { ...exercise, sets };
+}
+
+/**
+ * A draft exercise's targets per set (#4172), worked out by the shared
+ * `resolveLiveSetTargets`, the code the mobile app's live workout and the
+ * server's suggested-targets endpoint use, so all three suggest the same
+ * weights and reps: last session's values (bumped, deloaded or adapted as its
+ * progression settings and coaching signal say), else the preset's, with the
+ * ramp, the saved warm-ups and the machine's weight stack applied. The draft's
+ * set values are the plan. The web has no warm-up rounding setting, so saved
+ * warm-ups round to the default plate or dumbbell step.
+ */
+export function resolveDraftExerciseTargets(
+  exercise: WorkoutPlaybackExerciseDraft,
+  history: DraftExerciseHistory,
+  options: DraftTargetOptions
+): DraftExerciseTargets {
+  const unit = workoutWeightUnit(options.weightUnit);
+  const config = draftExerciseConfig(exercise);
+  const warmupConfigs = withWarmupScaling(
+    [config],
+    [exercise.equipment],
+    {},
+    options.inventory,
+    unit
+  );
+  const warmupConfig = warmupConfigs?.[0] ?? config;
+  if (exercise.progression_mode === 'triple') {
+    return resolveTripleDraftExerciseTargets(
+      exercise,
+      history,
+      options,
+      unit,
+      config,
+      warmupConfig
+    );
+  }
+  const sessionExercise: SetTargetExercise = {
+    id: '0',
+    exercise_id: exercise.exercise_id,
+    sets: exercise.sets.map((set, index) => ({
+      id: String(index),
+      set_type: set.set_type ?? null,
+      weight: null,
+      reps: null,
+      duration: null,
+      distance: null,
+    })),
+  };
+  const { plannedSetValues, exerciseConfigs } = keyLiveStartInputs(
+    [sessionExercise],
+    [
+      exercise.sets.map((set) => ({
+        weight: set.weight ?? null,
+        reps: set.reps ?? null,
+        duration: set.duration ?? null,
+        distance: set.distance ?? null,
+      })),
+    ],
+    [warmupConfig]
+  );
+  const sources: LiveAssumeSources = {
+    plannedSetValues,
+    exerciseConfigs,
+    weightUnit: unit,
+    workoutFormat: options.workoutFormat,
+    coachingSignals:
+      exercise.exercise_id != null
+        ? { [exercise.exercise_id]: history.signal ?? null }
+        : {},
+  };
+  const earlierSessions = history.earlierSessions ?? [];
+  const adapted = snapTargetsToActiveGym(
+    exercise,
+    resolveLiveSetTargets(
+      sessionExercise,
+      history.previousSets,
+      sources,
+      earlierSessions
+    ),
+    unit,
+    options.activeGym
+  );
+  const usual = snapTargetsToActiveGym(
+    exercise,
+    resolveLiveSetTargets(
+      sessionExercise,
+      history.previousSets,
+      { ...sources, declinedAdaptive: { [sessionExercise.id]: true } },
+      earlierSessions
+    ),
+    unit,
+    options.activeGym
+  );
+  const clockDriven = options.workoutFormat !== 'standard';
+  const rampActive = !clockDriven && isWeightRampActive(config.ramp_increment);
+  return {
+    exercise: withTargets(exercise, adapted, rampActive, clockDriven),
+    usual: withTargets(exercise, usual, rampActive, clockDriven),
+    adaptive: adapted.adaptive,
+    engineIncrementKg: progressionIncrementKgFor(config, adapted.progression),
+  };
 }
 
 /**
@@ -1094,45 +1633,6 @@ function getNextIncompletePointer(
   return null;
 }
 
-function isWarmupSet(setType: string | null | undefined): boolean {
-  return !!setType && setType.toLowerCase().includes('warm');
-}
-
-/**
- * The adapted working-set weights for one exercise (#1560), in kg: one step
- * heavier for a "too easy twice" increase the engine didn't already make,
- * and a load factor (rounded down to a loadable step in the lifter's unit)
- * for a lighter day. Warm-ups, completed sets and unweighted sets are left
- * alone.
- */
-export function adaptDraftExerciseSets(
-  exercise: WorkoutPlaybackExerciseDraft,
-  adjustment: AdaptiveAdjustment,
-  addIncrementKg: number | null,
-  weightUnit: string
-): WorkoutPlaybackExerciseDraft {
-  const unit = weightUnit === 'kg' ? 'kg' : 'lbs';
-  let changed = false;
-  const sets = exercise.sets.map((set) => {
-    if (set.completed || isWarmupSet(set.set_type)) return set;
-    if (set.weight == null || set.weight <= 0) return set;
-    let weightKg = set.weight;
-    if (addIncrementKg != null && addIncrementKg > 0) {
-      weightKg += addIncrementKg;
-    }
-    weightKg = applyAdaptiveLoadFactorKg(weightKg, adjustment.loadFactor, unit);
-    if (weightKg === set.weight) return set;
-    changed = true;
-    return { ...set, weight: weightKg };
-  });
-  return changed ? { ...exercise, sets } : exercise;
-}
-
-/** The kg a "too easy twice" increase adds when the preset sets none. */
-export function adaptiveDefaultIncrementKg(weightUnit: string): number {
-  return adaptiveWeightStepKg(weightUnit === 'kg' ? 'kg' : 'lbs');
-}
-
 /**
  * Switch one exercise between its adapted and usual sets ("use my usual").
  * Only sets not yet completed change; a completed set keeps what was done.
@@ -1198,6 +1698,7 @@ export function replaceExerciseInWorkoutDraft(
     exercise_id: exercise.id,
     exercise_name: exercise.name,
     modality,
+    load_convention: exercise.load_convention ?? null,
     image_url: firstExerciseImage(exercise.images),
     images: exercise.images ?? undefined,
     instructions: exercise.instructions ?? undefined,
@@ -1406,6 +1907,8 @@ function buildSessionExercisesFromDraft(
         entry_time: entryTime,
         workout_plan_assignment_id: exercise.workout_plan_assignment_id ?? null,
         sets: completedSets.map((set, setIndex) => ({
+          // A resumed set keeps its stored row (and so its side) on finish.
+          ...(set.id != null ? { id: set.id } : {}),
           set_number: setIndex + 1,
           set_type: set.set_type ?? null,
           reps: toNullableNumber(set.reps),
@@ -1416,6 +1919,8 @@ function buildSessionExercisesFromDraft(
           notes: set.notes ?? null,
           rpe: toNullableNumber(set.rpe),
           rir: toNullableNumber(set.rir),
+          // Sent only for a set that has one, as older servers refuse the key.
+          ...(set.side ? { side: set.side } : {}),
           // `?? null` also covers persisted drafts that predate the field.
           completed_at: set.completed_at ?? null,
           // Web playback makes no PR claims — drafts never carry PRs, and the
@@ -1545,11 +2050,14 @@ export function createWorkoutPlaybackDraftFromSession(
     image_url: firstExerciseImage(
       (exercise as { image_url?: string | null }).image_url
     ),
+    load_convention: exercise.exercise_snapshot?.load_convention ?? null,
     notes: exercise.notes ?? null,
     started_at: null,
     ended_at: null,
     workout_plan_assignment_id: exercise.workout_plan_assignment_id ?? null,
     sets: (exercise.sets ?? []).map((set, setIndex) => ({
+      id: set.id,
+      side: set.side ?? null,
       set_number: set.set_number ?? setIndex + 1,
       set_type: set.set_type ?? 'Working Set',
       reps: set.reps ?? null,

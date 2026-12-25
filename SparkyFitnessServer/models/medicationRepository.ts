@@ -4,7 +4,10 @@ import type {
   UpdateMedicationBody,
   CreateScheduleBody,
   UpdateScheduleBody,
+  UpdateMedicationStockBody,
 } from '../schemas/medicationSchemas.js';
+import type { PoolClient } from 'pg';
+import { roundStock, stockUnitsForDose } from '@workspace/shared';
 import type { MedicationSchedule } from '@workspace/shared';
 
 // Column lists kept in one place so SELECTs stay consistent.
@@ -12,7 +15,43 @@ const MED_COLS = `id, user_id, name, display_name, type_id, route_id,
   strength_value, strength_unit, dose_amount, dose_unit, rxnorm_rxcui, ndc,
   prescriber, pharmacy, rx_number, reason_text, effectiveness_rating,
   color, icon, photo_path, is_active, is_quick, is_glp1, is_supplement, nutrients, notes,
-  source, custom_fields, created_at, updated_at`;
+  source, custom_fields, source_id, stock_quantity, stock_counted_at,
+  stock_units_per_dose, low_stock_threshold, low_stock_days,
+  created_at, updated_at`;
+
+/** One medication read from a health store (Apple Health, iOS 26+). */
+export interface SyncedMedicationInput {
+  source: string;
+  /** Provider-stable concept id; the sync key. */
+  source_id: string;
+  /** The health store's display text, used only when the row is created. */
+  name: string;
+  /** The person's nickname, used only when the row is created. */
+  display_name: string | null;
+  type_id: string | null;
+  rxnorm_rxcui: string | null;
+  /** False when the health store archived (stopped) the medication. */
+  is_active: boolean;
+  /** Whether the health store keeps a reminder schedule; times are never shared. */
+  has_schedule: boolean;
+  /**
+   * True only for the placeholder a dose creates before its Medication record
+   * arrives. The next full record may fill its missing metadata once; after
+   * that the flag is cleared so a field the person cleared stays cleared.
+   */
+  is_fallback?: boolean;
+}
+
+export interface SyncedMedicationRow {
+  id: string;
+  name: string;
+  display_name: string | null;
+  is_supplement: boolean;
+  nutrients: Record<string, number> | null;
+  dose_amount: number | null;
+  dose_unit: string | null;
+  [key: string]: unknown;
+}
 
 const SCHEDULE_COLS = `id, medication_id, user_id, schedule_type_id, time_of_day,
   dose_amount, days_of_week, interval_days, day_of_month, cycle_on_days, cycle_off_days,
@@ -114,6 +153,252 @@ async function createMedication(userId: string, data: CreateMedicationBody) {
   }
 }
 
+/**
+ * The row a synced medication already owns, by its provider record id.
+ *
+ * `source_id` is unique per (user, source), so this is the exact row a previous
+ * sync made or linked. Returns null when the person has not imported it yet.
+ */
+type DbClient = Awaited<ReturnType<typeof getClient>>;
+
+const selectSyncedMedication = async (
+  client: DbClient,
+  userId: string,
+  source: string,
+  sourceId: string
+): Promise<SyncedMedicationRow | null> => {
+  const result = await client.query(
+    `SELECT ${MED_COLS} FROM medications
+      WHERE user_id = $1 AND source = $2 AND source_id = $3
+      LIMIT 1`,
+    [userId, source, sourceId]
+  );
+  return (result.rows[0] as SyncedMedicationRow | undefined) ?? null;
+};
+
+async function findSyncedMedication(
+  userId: string,
+  source: string,
+  sourceId: string
+): Promise<SyncedMedicationRow | null> {
+  const client = await getClient(userId);
+  try {
+    return await selectSyncedMedication(client, userId, source, sourceId);
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Creates or links the row for a medication read from a health store.
+ *
+ * The match order is exact first: the provider record id, then one unique
+ * RxNorm code, then one unique name. The last two link a medication the person
+ * already keeps in Sparky instead of making a duplicate — but only when
+ * exactly one unlinked row matches, so two strengths of the same drug never
+ * collapse into one.
+ *
+ * A row found this way keeps its own name, dose, supplement payload and
+ * schedules: only the provider link, the archive state and the stored
+ * `custom_fields.apple_health` details change. Apple's API is read-only and
+ * shares no schedule times, so importing an existing row must never rewrite
+ * what the person set up in Sparky.
+ */
+async function upsertSyncedMedication(
+  userId: string,
+  data: SyncedMedicationInput
+): Promise<SyncedMedicationRow> {
+  const client = await getClient(userId);
+  try {
+    await client.query('BEGIN');
+
+    let med: SyncedMedicationRow | null = await selectSyncedMedication(
+      client,
+      userId,
+      data.source,
+      data.source_id
+    );
+
+    if (!med && data.rxnorm_rxcui) {
+      const byCode = await client.query(
+        `SELECT ${MED_COLS} FROM medications
+          WHERE user_id = $1 AND rxnorm_rxcui = $2 AND source_id IS NULL
+          LIMIT 2
+          FOR UPDATE`,
+        [userId, data.rxnorm_rxcui]
+      );
+      if (byCode.rows.length === 1) med = byCode.rows[0];
+    }
+
+    if (!med) {
+      const byName = await client.query(
+        `SELECT ${MED_COLS} FROM medications
+          WHERE user_id = $1 AND source_id IS NULL
+            AND lower(btrim(COALESCE(display_name, name))) = lower(btrim($2))
+          LIMIT 2
+          FOR UPDATE`,
+        [userId, data.name]
+      );
+      if (byName.rows.length === 1) med = byName.rows[0];
+    }
+
+    const stored = JSON.stringify({
+      has_schedule: data.has_schedule,
+      fallback: data.is_fallback === true,
+    });
+
+    if (med) {
+      const updated = await client.query(
+        `UPDATE medications SET
+           source = $3,
+           source_id = $4,
+           is_active = $5,
+           -- A dose can create a fallback row before its Medication record
+           -- arrives. Fill its missing provider metadata once, but never a
+           -- field the person cleared on a row they own.
+           type_id = CASE
+             WHEN custom_fields->'apple_health'->>'fallback' = 'true'
+             THEN COALESCE(type_id, $7) ELSE type_id END,
+           rxnorm_rxcui = CASE
+             WHEN custom_fields->'apple_health'->>'fallback' = 'true'
+             THEN COALESCE(rxnorm_rxcui, $8) ELSE rxnorm_rxcui END,
+           display_name = CASE
+             WHEN custom_fields->'apple_health'->>'fallback' = 'true'
+             THEN COALESCE(display_name, $9) ELSE display_name END,
+           custom_fields = COALESCE(custom_fields, '{}'::jsonb)
+             || jsonb_build_object('apple_health', $6::jsonb),
+           updated_at = NOW()
+         WHERE id = $1 AND user_id = $2
+         RETURNING ${MED_COLS}`,
+        [
+          med.id,
+          userId,
+          data.source,
+          data.source_id,
+          data.is_active,
+          stored,
+          data.type_id,
+          data.rxnorm_rxcui,
+          data.display_name,
+        ]
+      );
+      await client.query('COMMIT');
+      return updated.rows[0] as SyncedMedicationRow;
+    }
+
+    const inserted = await client.query(
+      `INSERT INTO medications (
+         user_id, name, display_name, type_id, rxnorm_rxcui, is_active, source,
+         source_id, custom_fields)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
+         jsonb_build_object('apple_health', $9::jsonb))
+       RETURNING ${MED_COLS}`,
+      [
+        userId,
+        data.name,
+        data.display_name,
+        data.type_id,
+        data.rxnorm_rxcui,
+        data.is_active,
+        data.source,
+        data.source_id,
+        stored,
+      ]
+    );
+    await client.query('COMMIT');
+    return inserted.rows[0] as SyncedMedicationRow;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+interface StockRow {
+  id: string;
+  is_supplement: boolean;
+  dose_unit: string | null;
+  stock_quantity: number | null;
+  stock_units_per_dose: number | null;
+}
+
+interface StockSnapshot {
+  stock_quantity: number | null;
+  stock_counted_at: Date | string | null;
+  stock_units_per_dose: number | null;
+  low_stock_threshold: number | null;
+  low_stock_days: number | null;
+  /** The count minus the doses taken since; below 0 when more were taken. */
+  stock_remaining: number | null;
+}
+
+/**
+ * What is left of each tracked medication. Every stock column and the doses
+ * since come from one statement, so an edit saved meanwhile cannot mix old and
+ * new settings. A medication that is not tracked has no entry.
+ */
+async function loadStockRemaining(
+  client: PoolClient,
+  userId: string,
+  meds: StockRow[]
+): Promise<Map<string, StockSnapshot>> {
+  const tracked = meds.filter((m) => typeof m.stock_quantity === 'number');
+  const snapshots = new Map<string, StockSnapshot>();
+  if (tracked.length === 0) return snapshots;
+
+  const result = await client.query(
+    `SELECT m.id AS medication_id, m.stock_quantity, m.stock_counted_at,
+            m.stock_units_per_dose, m.low_stock_threshold, m.low_stock_days,
+            e.dose_amount_snapshot, e.dose_unit_snapshot,
+            COUNT(e.id)::int AS doses
+       FROM medications m
+       LEFT JOIN medication_entries e
+         ON e.medication_id = m.id AND e.user_id = m.user_id
+        AND e.status IN ('taken', 'prn_taken')
+        AND e.taken_at >= m.stock_counted_at
+      WHERE m.user_id = $1 AND m.id = ANY($2)
+      GROUP BY m.id, e.dose_amount_snapshot, e.dose_unit_snapshot`,
+    [userId, tracked.map((m) => m.id)]
+  );
+
+  const byId = new Map(tracked.map((m) => [m.id, m]));
+  for (const row of result.rows as {
+    medication_id: string;
+    stock_quantity: number | null;
+    stock_counted_at: Date | string | null;
+    stock_units_per_dose: number | null;
+    low_stock_threshold: number | null;
+    low_stock_days: number | null;
+    dose_amount_snapshot: number | null;
+    dose_unit_snapshot: string | null;
+    doses: number;
+  }[]) {
+    const med = byId.get(row.medication_id);
+    if (!med) continue;
+    const before = snapshots.get(row.medication_id);
+    const left = before ? before.stock_remaining : row.stock_quantity;
+    const used =
+      row.doses === 0
+        ? 0
+        : row.doses *
+          stockUnitsForDose(
+            { ...med, stock_units_per_dose: row.stock_units_per_dose },
+            row.dose_amount_snapshot,
+            row.dose_unit_snapshot
+          );
+    snapshots.set(row.medication_id, {
+      stock_quantity: row.stock_quantity,
+      stock_counted_at: row.stock_counted_at,
+      stock_units_per_dose: row.stock_units_per_dose,
+      low_stock_threshold: row.low_stock_threshold,
+      low_stock_days: row.low_stock_days,
+      stock_remaining: left === null ? null : roundStock(left - used),
+    });
+  }
+  return snapshots;
+}
+
 async function listMedications(
   userId: string,
   opts: { glp1Only?: boolean; activeOnly?: boolean } = {}
@@ -148,8 +433,12 @@ async function listMedications(
       schedulesByMedId[sched.medication_id].push(sched);
     }
 
+    const stock = await loadStockRemaining(client, userId, medsResult.rows);
+
     return medsResult.rows.map((med: any) => ({
       ...med,
+      stock_remaining: null,
+      ...stock.get(med.id),
       schedules: schedulesByMedId[med.id] || [],
     }));
   } finally {
@@ -170,7 +459,13 @@ async function getMedicationById(userId: string, id: string) {
        WHERE medication_id = $1 AND user_id = $2 ORDER BY time_of_day NULLS LAST, created_at ASC`,
       [id, userId]
     );
-    return { ...med.rows[0], schedules: schedules.rows };
+    const stock = await loadStockRemaining(client, userId, [med.rows[0]]);
+    return {
+      ...med.rows[0],
+      stock_remaining: null,
+      ...stock.get(med.rows[0].id),
+      schedules: schedules.rows,
+    };
   } finally {
     client.release();
   }
@@ -244,6 +539,83 @@ async function updateMedication(
 
     const result = await client.query(query, values);
     return result.rows[0] ?? null;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Sets, refills or stops stock tracking. The row is locked so two refills add
+ * up, and `stock_counted_at` moves only on a new count, so a refill or a
+ * changed threshold never forgets the doses taken since the last one.
+ * Returns false when the medication does not exist.
+ */
+async function updateStock(
+  userId: string,
+  id: string,
+  data: UpdateMedicationStockBody
+): Promise<boolean> {
+  const client = await getClient(userId);
+  try {
+    await client.query('BEGIN');
+    const current = await client.query(
+      `SELECT ${MED_COLS} FROM medications
+        WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+      [id, userId]
+    );
+    const med = current.rows[0] as StockRow | undefined;
+    if (!med) {
+      await client.query('ROLLBACK');
+      return false;
+    }
+
+    const updates: string[] = [];
+    const values: unknown[] = [id, userId];
+    const set = (column: string, value: unknown) => {
+      values.push(value);
+      updates.push(`${column} = $${values.length}`);
+    };
+
+    if (data.add !== undefined) {
+      // A refill is added to the count and keeps its time, so a dose synced
+      // late (taken before the refill) is still subtracted. Doses beyond the
+      // count are written off first: what was bought is all there.
+      const stock = await loadStockRemaining(client, userId, [med]);
+      const snapshot = stock.get(med.id);
+      const counted = snapshot?.stock_quantity ?? 0;
+      const shortfall = Math.max(-(snapshot?.stock_remaining ?? 0), 0);
+      set('stock_quantity', roundStock(counted + shortfall + data.add));
+      if (!snapshot) updates.push('stock_counted_at = NOW()');
+    } else if (data.quantity !== undefined) {
+      set('stock_quantity', data.quantity);
+      updates.push(
+        data.quantity === null
+          ? 'stock_counted_at = NULL'
+          : 'stock_counted_at = NOW()'
+      );
+    }
+    if (data.units_per_dose !== undefined) {
+      set('stock_units_per_dose', data.units_per_dose);
+    }
+    if (data.low_stock_threshold !== undefined) {
+      set('low_stock_threshold', data.low_stock_threshold);
+    }
+    if (data.low_stock_days !== undefined) {
+      set('low_stock_days', data.low_stock_days);
+    }
+
+    if (updates.length > 0) {
+      await client.query(
+        `UPDATE medications SET ${updates.join(', ')}, updated_at = NOW()
+          WHERE id = $1 AND user_id = $2`,
+        values
+      );
+    }
+    await client.query('COMMIT');
+    return true;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
   } finally {
     client.release();
   }
@@ -390,18 +762,24 @@ export {
   listMedications,
   getMedicationById,
   updateMedication,
+  updateStock,
   deleteMedication,
   addSchedule,
   updateSchedule,
   deleteSchedule,
+  findSyncedMedication,
+  upsertSyncedMedication,
 };
 export default {
   createMedication,
   listMedications,
   getMedicationById,
   updateMedication,
+  updateStock,
   deleteMedication,
   addSchedule,
   updateSchedule,
   deleteSchedule,
+  findSyncedMedication,
+  upsertSyncedMedication,
 };

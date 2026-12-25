@@ -1,6 +1,13 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, BackHandler, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Toast from 'react-native-toast-message';
@@ -10,8 +17,13 @@ import Icon, { type IconName } from './Icon';
 import AdjustPortionsSheet, {
   type AdjustPortionsSheetRef,
 } from './AdjustPortionsSheet';
+import TimeSheet, { type TimeSheetRef } from './TimeSheet';
 import { useDiaryFoodActions } from '../hooks/useDiaryFoodActions';
 import { useFamilyUsers } from '../hooks/useFamilyDiary';
+import { usePreferences } from '../hooks/usePreferences';
+import { accountGeneration } from '../offline/accountGeneration';
+import { subscribeAccountChanged } from '../offline/events';
+import { isPendingEntryId } from '../offline/foodEntryHandOver';
 import { canCopyFamilyDiary } from '../utils/familyDiary';
 import { buildMealIngredientDraftsFromDiaryEntries } from '../utils/mealBuilderDraft';
 import type { RootStackParamList } from '../types/navigation';
@@ -22,6 +34,15 @@ import CopyMealSheet, { type CopyMealSheetRef } from './CopyMealSheet';
 import { useCopySelectedFoods } from '../hooks/useCopySelectedFoods';
 import type { CopyFoodEntryInput } from '../hooks/useCopyFoodEntry';
 import type { CopyFoodEntriesPayload } from '../services/api/foodEntriesApi';
+
+/** Entries still waiting to upload cannot be bulk-edited on the server. */
+function isSelectableEntry(entry: FoodEntry): boolean {
+  return (
+    !!entry.id &&
+    !isPendingEntryId(entry.id) &&
+    (!entry.food_entry_meal_id || !isPendingEntryId(entry.food_entry_meal_id))
+  );
+}
 
 /** What the diary rows need to pick foods and logged meals to copy. */
 export interface FoodSelection {
@@ -45,6 +66,7 @@ export interface DiaryFoodSelection extends FoodSelection {
   allSelected: boolean;
   openCopySheet: () => void;
   openMoveSheet: () => void;
+  openTimeSheet: () => void;
   openPortionsSheet: () => void;
   saveAsMeal: () => void;
   copyToFamily: () => void;
@@ -79,61 +101,75 @@ export function useDiaryFoodSelection(
   const { t } = useTranslation();
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  // The selection belongs to the diary day shown, so moving to another day
-  // ends it.
+  const { preferences } = usePreferences();
+  const generation = useSyncExternalStore(
+    subscribeAccountChanged,
+    accountGeneration
+  );
+  const scope = `${generation}/${day}`;
+  // The selection belongs to the diary day and account shown, so moving to
+  // another day or switching accounts ends it.
   const [selection, setSelection] = useState<{
-    day: string;
+    scope: string;
     ids: ReadonlySet<string>;
   } | null>(null);
-  // Drop a selection left on another day, so coming back to that day does
+  // Drop a selection left on another day or account, so coming back does
   // not bring it back.
-  if (selection && selection.day !== day) setSelection(null);
-  const activeSelection = selection?.day === day ? selection : null;
+  if (selection && selection.scope !== scope) setSelection(null);
+  const activeSelection = selection?.scope === scope ? selection : null;
   const selectedIds = activeSelection?.ids;
+  const selectableEntries = useMemo(
+    () => foodEntries.filter(isSelectableEntry),
+    [foodEntries]
+  );
   const selectedEntries = useMemo(
     () =>
       selectedIds
-        ? foodEntries.filter((entry) => selectedIds.has(entry.id))
+        ? selectableEntries.filter((entry) => selectedIds.has(entry.id))
         : [],
-    [foodEntries, selectedIds]
+    [selectableEntries, selectedIds]
   );
 
   const toggleSelect = useCallback(
     (entry: FoodEntry) => {
+      if (!isSelectableEntry(entry)) return;
       setSelection((prev) => {
-        const ids = new Set(prev?.day === day ? prev.ids : []);
+        const ids = new Set(prev?.scope === scope ? prev.ids : []);
         if (ids.has(entry.id)) ids.delete(entry.id);
         else ids.add(entry.id);
-        return { day, ids };
+        return { scope, ids };
       });
     },
-    [day]
+    [scope]
   );
   const toggleSelectAll = useCallback(
     (entries: FoodEntry[]) => {
+      const eligible = entries.filter(isSelectableEntry);
+      if (eligible.length === 0) return;
       setSelection((prev) => {
-        const ids = new Set(prev?.day === day ? prev.ids : []);
-        const allPicked = entries.every((entry) => ids.has(entry.id));
-        for (const entry of entries) {
+        const ids = new Set(prev?.scope === scope ? prev.ids : []);
+        const allPicked = eligible.every((entry) => ids.has(entry.id));
+        for (const entry of eligible) {
           if (allPicked) ids.delete(entry.id);
           else ids.add(entry.id);
         }
-        return { day, ids };
+        return { scope, ids };
       });
     },
-    [day]
+    [scope]
   );
   const startSelection = useCallback(
-    () => setSelection({ day, ids: new Set() }),
-    [day]
+    () => setSelection({ scope, ids: new Set() }),
+    [scope]
   );
   const endSelection = useCallback(() => setSelection(null), []);
 
   const allSelected =
-    foodEntries.length > 0 && selectedEntries.length === foodEntries.length;
+    selectableEntries.length > 0 &&
+    selectedEntries.length === selectableEntries.length;
   const toggleSelectAllDay = useCallback(
-    () => toggleSelectAll(foodEntries),
-    [toggleSelectAll, foodEntries]
+    () => toggleSelectAll(selectableEntries),
+    [toggleSelectAll, selectableEntries]
   );
   const hasLoggedMeal = selectedEntries.some(
     (entry) => !!entry.food_entry_meal_id
@@ -150,6 +186,7 @@ export function useDiaryFoodSelection(
 
   const copySheetRef = useRef<CopyMealSheetRef>(null);
   const portionsSheetRef = useRef<AdjustPortionsSheetRef>(null);
+  const timeSheetRef = useRef<TimeSheetRef>(null);
   const sheetMode = useRef<'copy' | 'move'>('copy');
   // The picked set a running copy was made from.
   const copiedIds = useRef<ReadonlySet<string> | null>(null);
@@ -162,6 +199,27 @@ export function useDiaryFoodSelection(
   });
   const ownMealTypeId = (entry: FoodEntry) => entryMealTypeId(entry, mealTypes);
   const actions = useDiaryFoodActions({ ownMealTypeId });
+  const isBusy = isCopying || actions.isPending;
+
+  useEffect(() => {
+    const copySheet = copySheetRef.current;
+    const portionsSheet = portionsSheetRef.current;
+    const timeSheet = timeSheetRef.current;
+    return () => {
+      copySheet?.dismiss();
+      portionsSheet?.dismiss();
+      timeSheet?.dismiss();
+    };
+  }, [scope]);
+
+  useEffect(() => {
+    if (!activeSelection) return;
+    const listener = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!isBusy) endSelection();
+      return true;
+    });
+    return () => listener.remove();
+  }, [activeSelection, endSelection, isBusy]);
 
   const openSheet = (mode: 'copy' | 'move') => {
     const [first] = selectedEntries;
@@ -180,6 +238,11 @@ export function useDiaryFoodSelection(
           }
         : { count: selectedEntries.length, mode }
     );
+  };
+
+  const openTimeSheet = () => {
+    if (selectedEntries.length === 0) return;
+    timeSheetRef.current?.present();
   };
 
   const handleSheet = (
@@ -319,12 +382,13 @@ export function useDiaryFoodSelection(
     selectedCount: selectedEntries.length,
     hasLoggedMeal,
     canCopyToFamily,
-    isBusy: isCopying || actions.isPending,
+    isBusy,
     endSelection,
     toggleSelectAllDay,
     allSelected,
     openCopySheet: () => openSheet('copy'),
     openMoveSheet: () => openSheet('move'),
+    openTimeSheet,
     openPortionsSheet: () =>
       portionsSheetRef.current?.present(selectedEntries.length),
     saveAsMeal,
@@ -334,7 +398,7 @@ export function useDiaryFoodSelection(
       <>
         <CopyMealSheet
           ref={copySheetRef}
-          isPending={isCopying || actions.isPending}
+          isPending={isBusy}
           onCopy={handleSheet}
         />
         <AdjustPortionsSheet
@@ -342,6 +406,19 @@ export function useDiaryFoodSelection(
           isPending={actions.isPending}
           onApply={(factor) =>
             actions.scale(selectedEntries, factor, endIfUnchanged(selectedIds))
+          }
+        />
+        <TimeSheet
+          ref={timeSheetRef}
+          value=""
+          timeFormat={preferences?.time_format}
+          commitOn="done"
+          onSelectTime={(time) =>
+            actions.setTime(
+              selectedEntries,
+              time || null,
+              endIfUnchanged(selectedIds)
+            )
           }
         />
       </>
@@ -387,6 +464,13 @@ export const FoodSelectionBar: React.FC<{
       icon: 'move',
       label: t('diarySelection.move', { defaultValue: 'Move' }),
       onPress: selection.openMoveSheet,
+      disabled: none,
+    },
+    {
+      key: 'time',
+      icon: 'clock',
+      label: t('diarySelection.setTime', { defaultValue: 'Time' }),
+      onPress: selection.openTimeSheet,
       disabled: none,
     },
     {

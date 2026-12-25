@@ -28,12 +28,14 @@ import {
 } from '../utils/mealNutrition';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { energyUnitLabel, roundedEnergy } from '../utils/energyUnit';
+import { diaryEntryImage } from '../utils/foodImages';
 
 interface FoodSummaryProps {
   onAddToMeal?: (id: string) => void;
   renderMealActions?: (group: MealGroup) => React.ReactNode;
   foodEntries: FoodEntry[];
   mealTypes: MealType[];
+  allMealTypes?: MealType[];
   goals?: DailyGoals;
   calorieGoal?: number;
   onAddFood?: () => void;
@@ -144,6 +146,9 @@ const MealSection: React.FC<MealSectionProps> = ({
     preferences?.time_format
   );
   const totalCalories = calculateMealNutrition(group.entries).values.calories;
+  const mealHasImages = group.entries.some(
+    (entry) => diaryEntryImage(entry) !== null
+  );
   const targetCalories = React.useMemo(
     () => getMealTargetCalories(group.name, group.isSystem, goals, calorieGoal),
     [group.isSystem, group.name, goals, calorieGoal]
@@ -275,6 +280,7 @@ const MealSection: React.FC<MealSectionProps> = ({
                   selectionMode={selectionMode}
                   selected={selectedIds?.has(entry.id) ?? false}
                   onToggleSelect={onToggleSelect}
+                  reserveThumbnailSpace={mealHasImages}
                 />
               </View>
             </View>
@@ -362,6 +368,7 @@ const FoodSummary: React.FC<FoodSummaryProps> = ({
   onAddToMeal,
   foodEntries,
   mealTypes,
+  allMealTypes,
   goals,
   calorieGoal,
   onAddFood,
@@ -438,7 +445,8 @@ const FoodSummary: React.FC<FoodSummaryProps> = ({
   const groups = groupFoodEntriesByMealType(
     foodEntries,
     mealTypes,
-    Boolean(renderMealActions)
+    Boolean(renderMealActions),
+    allMealTypes
   );
   if (groups.length === 0) {
     return <EmptyState onAddFood={onAddFood} />;

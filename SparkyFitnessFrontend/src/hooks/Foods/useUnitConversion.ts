@@ -31,8 +31,6 @@ export interface UseUnitConversionOptions {
 export interface UseUnitConversionResult {
   // State
   pendingUnit: string;
-  setPendingUnit: (unit: string) => void;
-  pendingUnitIsCustom: boolean;
   conversionFactor: number | '';
   setConversionFactor: (factor: number | '') => void;
   autoConversionFactor: number | null;
@@ -120,7 +118,6 @@ export function useUnitConversion({
   preserveUnknownNutrition = false,
 }: UseUnitConversionOptions): UseUnitConversionResult {
   const [pendingUnit, setPendingUnit] = useState('');
-  const [pendingUnitIsCustom, setPendingUnitIsCustom] = useState(false);
   const [conversionFactor, setConversionFactor] = useState<number | ''>('');
   const [autoConversionFactor, setAutoConversionFactor] = useState<
     number | null
@@ -141,7 +138,7 @@ export function useUnitConversion({
     // wants to take the AI value as a starting point and tweak it manually.
   }, []);
 
-  const isConverting = !!(pendingUnit || pendingUnitIsCustom);
+  const isConverting = !!pendingUnit;
 
   const convertibleUnits = useMemo(() => {
     const existingUnits = new Set(
@@ -160,9 +157,7 @@ export function useUnitConversion({
     );
   }, [variants]);
 
-  const dropdownValue = pendingUnitIsCustom
-    ? '__custom__'
-    : pendingUnit || selectedVariant?.id || '';
+  const dropdownValue = pendingUnit || selectedVariant?.id || '';
 
   const buildConvertedVariant = useCallback((): FoodVariant | null => {
     const base = conversionBaseVariant;
@@ -186,6 +181,10 @@ export function useUnitConversion({
     );
     const scaleOptional = (key: OptionalNutrientKey) =>
       missing.has(key) ? undefined : (base[key] || 0) * ratio;
+    // Blank is unknown for the Nutri-Score inputs, so it stays null, not 0.
+    const scaleNullable = (
+      key: 'saturated_fat' | 'sodium' | 'sugars' | 'added_sugars'
+    ) => (base[key] == null ? null : scaleOptional(key));
     const variant: FoodVariant = {
       serving_size: 1,
       serving_unit: pendingUnit.trim(),
@@ -193,15 +192,15 @@ export function useUnitConversion({
       protein: (base.protein || 0) * ratio,
       carbs: (base.carbs || 0) * ratio,
       fat: (base.fat || 0) * ratio,
-      saturated_fat: scaleOptional('saturated_fat'),
+      saturated_fat: scaleNullable('saturated_fat'),
       polyunsaturated_fat: scaleOptional('polyunsaturated_fat'),
       monounsaturated_fat: scaleOptional('monounsaturated_fat'),
       trans_fat: scaleOptional('trans_fat'),
       cholesterol: scaleOptional('cholesterol'),
-      sodium: scaleOptional('sodium'),
+      sodium: scaleNullable('sodium'),
       potassium: scaleOptional('potassium'),
       dietary_fiber: scaleOptional('dietary_fiber'),
-      sugars: scaleOptional('sugars'),
+      sugars: scaleNullable('sugars'),
       vitamin_a: scaleOptional('vitamin_a'),
       vitamin_c: scaleOptional('vitamin_c'),
       calcium: scaleOptional('calcium'),
@@ -209,6 +208,7 @@ export function useUnitConversion({
       caffeine_mg: scaleOptional('caffeine_mg'),
       water_ml: scaleOptional('water_ml'),
       alcohol_g: scaleOptional('alcohol_g'),
+      added_sugars: scaleNullable('added_sugars'),
       // ABV is a property of the liquid, not a per-serving amount: carried
       // across unchanged like glycemic_index.
       abv_percent: base.abv_percent,
@@ -255,22 +255,10 @@ export function useUnitConversion({
 
   const handleUnitChange = useCallback(
     (value: string) => {
-      if (value === '__custom__') {
-        setConversionBaseVariant(selectedVariant || variants[0] || null);
-        setPendingUnitIsCustom(true);
-        setPendingUnit('');
-        setAutoConversionFactor(null);
-        setConversionFactor('');
-        setConversionError('');
-        setAiEstimateDataState(null);
-        return;
-      }
-
       const variant = variants.find((v) => v.id === value);
       if (variant) {
         onVariantSelect(value, variant);
         setPendingUnit('');
-        setPendingUnitIsCustom(false);
         setConversionFactor('');
         setAutoConversionFactor(null);
         setConversionBaseVariant(null);
@@ -291,7 +279,6 @@ export function useUnitConversion({
       );
 
       setPendingUnit(value);
-      setPendingUnitIsCustom(false);
       setConversionFactor('');
       setConversionBaseVariant(autoConversion?.baseVariant || manualBase);
       setAutoConversionFactor(autoConversion?.factor ?? null);
@@ -304,7 +291,6 @@ export function useUnitConversion({
 
   const cancelConversion = useCallback(() => {
     setPendingUnit('');
-    setPendingUnitIsCustom(false);
     setConversionFactor('');
     setAutoConversionFactor(null);
     setConversionBaseVariant(null);
@@ -314,7 +300,6 @@ export function useUnitConversion({
 
   const resetConversionState = useCallback(() => {
     setPendingUnit('');
-    setPendingUnitIsCustom(false);
     setConversionFactor('');
     setAutoConversionFactor(null);
     setConversionBaseVariant(null);
@@ -324,8 +309,6 @@ export function useUnitConversion({
 
   return {
     pendingUnit,
-    setPendingUnit,
-    pendingUnitIsCustom,
     conversionFactor,
     setConversionFactor,
     autoConversionFactor,

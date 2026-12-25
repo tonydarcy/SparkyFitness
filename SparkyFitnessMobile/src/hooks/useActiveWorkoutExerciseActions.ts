@@ -15,6 +15,7 @@ import type { RootStackParamList } from '../types/navigation';
 import { buildExerciseReplaceContext } from '../utils/exerciseReplace';
 import { fetchExerciseById } from '../services/api/exerciseApi';
 import { addLog } from '../services/LogService';
+import { hydrateExerciseSettings } from '../utils/hydrateExerciseSettings';
 
 interface UseActiveWorkoutExerciseActionsArgs {
   navigation: NativeStackNavigationProp<RootStackParamList, 'ActiveWorkout'>;
@@ -43,9 +44,11 @@ export function useActiveWorkoutExerciseActions({
     if (replaceTarget != null) {
       replaceTargetEntryIdRef.current = null;
       useActiveWorkoutStore.getState().replaceExercise(replaceTarget, exercise);
+      void hydrateExerciseSettings(exercise);
       return;
     }
     useActiveWorkoutStore.getState().addExercise(exercise);
+    void hydrateExerciseSettings(exercise);
   });
 
   const handleAddExercise = useCallback(() => {

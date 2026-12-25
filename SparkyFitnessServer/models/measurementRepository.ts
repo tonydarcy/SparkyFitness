@@ -1,5 +1,9 @@
 import type { PoolClient } from 'pg';
-import type { CustomMeasurementsResponse } from '@workspace/shared';
+import type {
+  CustomMeasurementsResponse,
+  DatabaseCheckInMeasurementsMutator,
+  DatabaseCustomCategoriesMutator,
+} from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
 import foodRepository from './foodMisc.js';
@@ -344,22 +348,17 @@ async function deleteWaterIntake(id: any, userId: any) {
   }
 }
 async function upsertCheckInMeasurements(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  userId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  actingUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  entryDate: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  measurements: any
+  userId: string,
+  actingUserId: string,
+  entryDate: string,
+  measurements: DatabaseCheckInMeasurementsMutator
 ) {
-  console.log('Incoming measurements:', measurements);
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
   try {
     let query;
     let values;
     // Filter out 'id' from measurements to prevent it from being upserted into numeric columns
-    const filteredMeasurements = { ...measurements };
+    const filteredMeasurements: Record<string, unknown> = { ...measurements };
     delete filteredMeasurements.id;
     // SECURITY: Whitelist allowed measurement columns to prevent SQL injection via dynamic keys
     const measurementKeys = Object.keys(filteredMeasurements).filter((key) => {
@@ -424,6 +423,14 @@ async function upsertCheckInMeasurements(
         RETURNING *`;
     }
     const result = await client.query(query, values);
+    // Row-level security hides a row the actor may read but not change, so the
+    // update matches nothing instead of failing.
+    if (existingRecord.rows.length > 0 && result.rowCount === 0) {
+      throw Object.assign(new Error('Not allowed to change this check-in.'), {
+        code: '42501',
+        statusCode: 403,
+      });
+    }
     return result.rows[0];
   } finally {
     client.release();
@@ -704,8 +711,7 @@ async function updateCheckInMeasurements(
 ) {
   log(
     'info',
-    `[measurementRepository] updateCheckInMeasurements called with: userId=${userId}, actingUserId=${actingUserId}, entryDate=${entryDate}, updateData=`,
-    updateData
+    `[measurementRepository] updateCheckInMeasurements called with: userId=${userId}, actingUserId=${actingUserId}, entryDate=${entryDate}, fields=${Object.keys(updateData).join(',')}`
   );
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
   try {
@@ -730,11 +736,6 @@ async function updateCheckInMeasurements(
       SET ${fieldsToUpdate.join(', ')}, updated_at = now(), updated_by_user_id = $${fieldsToUpdate.length + 1}
       WHERE user_id = $${fieldsToUpdate.length + 2} AND entry_date = $${fieldsToUpdate.length + 3}
       RETURNING *`;
-    log('debug', `[measurementRepository] Executing query: ${query}`);
-    log(
-      'debug',
-      `[measurementRepository] Query values: ${JSON.stringify(values)}`
-    );
     const result = await client.query(query, values);
     if (result.rows[0]) {
       log(
@@ -765,12 +766,16 @@ async function deleteCheckInMeasurements(id: any, userId: any) {
     client.release();
   }
 }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function getCustomCategories(userId: any) {
+async function getCustomCategories(userId: string) {
   const client = await getClient(userId); // User-specific operation
   try {
     const result = await client.query(
-      'SELECT id, name, display_name, frequency, measurement_type, data_type FROM custom_categories WHERE user_id = $1',
+      `SELECT id, name, display_name, frequency, measurement_type, data_type,
+              is_routine, routine_group, notes, schedule_type,
+              schedule_days_of_week, schedule_interval_days,
+              schedule_start_date::TEXT AS schedule_start_date,
+              reminder_times
+       FROM custom_categories WHERE user_id = $1`,
       [userId]
     );
     return result.rows;
@@ -778,7 +783,6 @@ async function getCustomCategories(userId: any) {
     client.release();
   }
 }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 interface CustomCategoryRow {
   id: string;
   name: string;
@@ -786,18 +790,56 @@ interface CustomCategoryRow {
   frequency: string;
   measurement_type: string;
   data_type: string | null;
+  is_routine?: boolean;
+  routine_group?: string | null;
+  notes?: string | null;
+  schedule_type?: string | null;
+  schedule_days_of_week?: number[] | null;
+  schedule_interval_days?: number | null;
+  schedule_start_date?: string | null;
+  reminder_times?: string[] | null;
 }
-async function createCustomCategory(categoryData: any) {
-  const client = await getClient(categoryData.created_by_user_id); // User-specific operation, using created_by_user_id for RLS context
+
+export interface CreateCustomCategoryData extends DatabaseCustomCategoriesMutator {
+  user_id: string;
+  name: string;
+  created_by_user_id?: string;
+}
+
+export type UpdateCustomCategoryData = DatabaseCustomCategoriesMutator;
+
+const ROUTINE_COLUMNS = [
+  'is_routine',
+  'routine_group',
+  'notes',
+  'schedule_type',
+  'schedule_days_of_week',
+  'schedule_interval_days',
+  'schedule_start_date',
+  'reminder_times',
+] as const;
+
+async function createCustomCategory(categoryData: CreateCustomCategoryData) {
+  const client = await getClient(
+    categoryData.created_by_user_id ?? categoryData.user_id
+  ); // User-specific operation, using created_by_user_id for RLS context
   try {
     // One category per user and name. A concurrent create of the same name
     // waits for the first and then gets that category, with its settings, so a
     // caller never applies its own defaults to a category someone else made.
     const columns =
-      'id, name, display_name, frequency, measurement_type, data_type';
+      'id, name, display_name, frequency, measurement_type, data_type, ' +
+      'is_routine, routine_group, notes, schedule_type, schedule_days_of_week, ' +
+      'schedule_interval_days, schedule_start_date::TEXT AS schedule_start_date, ' +
+      'reminder_times';
     const result = await client.query(
-      `INSERT INTO custom_categories (user_id, name, display_name, frequency, measurement_type, data_type, created_by_user_id, updated_by_user_id, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $7, now(), now())
+      `INSERT INTO custom_categories (
+         user_id, name, display_name, frequency, measurement_type, data_type,
+         is_routine, routine_group, notes, schedule_type, schedule_days_of_week,
+         schedule_interval_days, schedule_start_date, reminder_times,
+         created_by_user_id, updated_by_user_id, created_at, updated_at
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $15, now(), now())
        ON CONFLICT (user_id, name) DO NOTHING
        RETURNING ${columns}`,
       [
@@ -807,7 +849,15 @@ async function createCustomCategory(categoryData: any) {
         categoryData.frequency,
         categoryData.measurement_type,
         categoryData.data_type,
-        categoryData.created_by_user_id,
+        categoryData.is_routine ?? false,
+        categoryData.routine_group ?? null,
+        categoryData.notes ?? null,
+        categoryData.schedule_type ?? null,
+        categoryData.schedule_days_of_week ?? null,
+        categoryData.schedule_interval_days ?? null,
+        categoryData.schedule_start_date ?? null,
+        categoryData.reminder_times ?? null,
+        categoryData.created_by_user_id ?? categoryData.user_id,
       ]
     );
     if (result.rows.length > 0) {
@@ -826,17 +876,45 @@ async function createCustomCategory(categoryData: any) {
 }
 
 async function updateCustomCategory(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  id: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  userId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  actingUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  updateData: any
+  id: string,
+  userId: string,
+  actingUserId: string,
+  updateData: UpdateCustomCategoryData
 ) {
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
   try {
+    const params: unknown[] = [
+      updateData.name,
+      updateData.display_name,
+      updateData.frequency,
+      updateData.measurement_type,
+      updateData.data_type,
+      actingUserId,
+      id,
+      userId,
+    ];
+    // Routine columns are set only when the update carries a defined value: an
+    // omitted key or an explicit undefined keeps the stored value, and an
+    // explicit null clears it, which COALESCE cannot do.
+    const routineSets: string[] = [];
+    for (const column of ROUTINE_COLUMNS) {
+      if (
+        !Object.prototype.hasOwnProperty.call(updateData, column) ||
+        updateData[column] === undefined
+      ) {
+        continue;
+      }
+      const value =
+        column === 'is_routine'
+          ? (updateData.is_routine ?? false)
+          : updateData[column];
+      params.push(value);
+      routineSets.push(`${column} = $${params.length}`);
+    }
+    const routineSql =
+      routineSets.length > 0
+        ? `,\n        ${routineSets.join(',\n        ')}`
+        : '';
     const result = await client.query(
       `UPDATE custom_categories SET
         name = COALESCE($1, name),
@@ -845,19 +923,13 @@ async function updateCustomCategory(
         measurement_type = COALESCE($4, measurement_type),
         data_type = COALESCE($5, data_type),
         updated_at = now(),
-        updated_by_user_id = $6
+        updated_by_user_id = $6${routineSql}
       WHERE id = $7 AND user_id = $8
-      RETURNING *`,
-      [
-        updateData.name,
-        updateData.display_name,
-        updateData.frequency,
-        updateData.measurement_type,
-        updateData.data_type,
-        actingUserId,
-        id,
-        userId,
-      ]
+      RETURNING id, name, display_name, frequency, measurement_type, data_type,
+        is_routine, routine_group, notes, schedule_type, schedule_days_of_week,
+        schedule_interval_days, schedule_start_date::TEXT AS schedule_start_date,
+        reminder_times`,
+      params
     );
     return result.rows[0];
   } finally {
@@ -1288,6 +1360,14 @@ async function upsertCustomMeasurement(
       }
     }
     const result = await client.query(query, values);
+    // As for check-ins above: an update of a row the actor may only read
+    // matches nothing instead of failing.
+    if (result.rowCount === 0) {
+      throw Object.assign(
+        new Error('Not allowed to change this measurement.'),
+        { code: '42501', statusCode: 403 }
+      );
+    }
     if (inTransaction) await client.query('COMMIT');
     return result.rows[0];
   } catch (error) {
@@ -1715,6 +1795,24 @@ async function getCustomMeasurementOwnerId(id: any, userId: any) {
     client.release();
   }
 }
+async function getCustomMeasurementCategoryName(
+  id: string,
+  userId: string
+): Promise<string | null> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT cc.name
+       FROM custom_measurements cm
+       LEFT JOIN custom_categories cc ON cc.id = cm.category_id
+       WHERE cm.id = $1 AND cm.user_id = $2`,
+      [id, userId]
+    );
+    return result.rows[0]?.name ?? null;
+  } finally {
+    client.release();
+  }
+}
 async function getMostRecentMeasurement(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any,
@@ -1774,6 +1872,7 @@ export { upsertCustomMeasurement };
 export { lockCustomMeasurementDaysWithClient };
 export { deleteCustomMeasurement };
 export { getCustomMeasurementOwnerId };
+export { getCustomMeasurementCategoryName };
 export { getLatestMeasurement };
 export { getLatestCheckInMeasurementsOnOrBeforeDate };
 export { getExternalBmrForDate };
@@ -1817,15 +1916,17 @@ async function insertWaterIntakeLog(
   hydrationFactor: number | null = null,
   client?: PoolClient,
   // Mobile offline-queue idempotency key (water_intake_entries.client_id).
-  clientId: string | null = null
+  clientId: string | null = null,
+  // #2898: the meal a meal-linked drink logged.
+  foodEntryMealId: string | null = null
 ) {
   const ownClient = !client;
   const activeClient = client ?? (await getClient(actingUserId));
   try {
     const result = await activeClient.query(
       `INSERT INTO water_intake_entries
-        (user_id, entry_date, water_ml, container_id, container_name, source, created_at, created_by_user_id, logged_at, food_entry_id, hydration_factor, client_id)
-       VALUES ($1, $2, $3, $4, $5, $6, NOW(), $7, COALESCE($8, NOW()), $9, $10, $11)
+        (user_id, entry_date, water_ml, container_id, container_name, source, created_at, created_by_user_id, logged_at, food_entry_id, hydration_factor, client_id, food_entry_meal_id)
+       VALUES ($1, $2, $3, $4, $5, $6, NOW(), $7, COALESCE($8, NOW()), $9, $10, $11, $12)
        RETURNING *`,
       [
         userId,
@@ -1839,6 +1940,7 @@ async function insertWaterIntakeLog(
         foodEntryId,
         hydrationFactor,
         clientId,
+        foodEntryMealId,
       ]
     );
     return result.rows[0];
@@ -2267,11 +2369,11 @@ async function getWaterIntakeLogByDate(
   try {
     const result = await client.query(
       source
-        ? `SELECT id, user_id, entry_date, water_ml, container_id, container_name, source, created_at, logged_at, food_entry_id, hydration_factor, client_id
+        ? `SELECT id, user_id, entry_date, water_ml, container_id, container_name, source, created_at, logged_at, food_entry_id, food_entry_meal_id, hydration_factor, client_id
            FROM water_intake_entries
            WHERE user_id = $1 AND entry_date = $2 AND source = $3
            ORDER BY logged_at DESC`
-        : `SELECT id, user_id, entry_date, water_ml, container_id, container_name, source, created_at, logged_at, food_entry_id, hydration_factor, client_id
+        : `SELECT id, user_id, entry_date, water_ml, container_id, container_name, source, created_at, logged_at, food_entry_id, food_entry_meal_id, hydration_factor, client_id
            FROM water_intake_entries
            WHERE user_id = $1 AND entry_date = $2
            ORDER BY logged_at DESC`,
@@ -2294,7 +2396,7 @@ async function deleteWaterIntakeLog(
   const activeClient = client ?? (await getClient(userId));
   try {
     const result = await activeClient.query(
-      'DELETE FROM water_intake_entries WHERE id = $1 AND user_id = $2 RETURNING id, water_ml, entry_date, source, food_entry_id',
+      'DELETE FROM water_intake_entries WHERE id = $1 AND user_id = $2 RETURNING id, water_ml, entry_date, source, food_entry_id, food_entry_meal_id',
       [id, userId]
     );
     return result.rows[0] || null;
@@ -2449,7 +2551,28 @@ async function getCustomMeasurementTimelineEntries(
   }
 }
 
+/**
+ * The earliest day the person has a check-in or a custom measurement, or null.
+ * Read as text so no Date conversion can shift the day; LEAST skips a table with no rows.
+ */
+async function getFirstMeasurementDay(userId: string): Promise<string | null> {
+  const client = await getClient(userId); // User-specific operation
+  try {
+    const result = await client.query(
+      `SELECT TO_CHAR(LEAST(
+         (SELECT MIN(entry_date) FROM check_in_measurements WHERE user_id = $1),
+         (SELECT MIN(entry_date) FROM custom_measurements WHERE user_id = $1)
+       ), 'YYYY-MM-DD') AS day`,
+      [userId]
+    );
+    return result.rows[0]?.day ?? null;
+  } finally {
+    client.release();
+  }
+}
+
 export default {
+  getFirstMeasurementDay,
   upsertStepData,
   upsertWaterData,
   incrementWaterData,
@@ -2493,6 +2616,7 @@ export default {
   bulkUpsertCustomMeasurements,
   deleteCustomMeasurement,
   getCustomMeasurementOwnerId,
+  getCustomMeasurementCategoryName,
   getLatestMeasurement,
   getLatestCheckInMeasurementsOnOrBeforeDate,
   getExternalBmrForDate,

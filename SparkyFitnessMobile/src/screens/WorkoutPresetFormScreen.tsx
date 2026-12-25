@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { View, Text, ScrollView, Pressable } from 'react-native';
 import Toast from 'react-native-toast-message';
@@ -75,6 +81,9 @@ interface PresetFormBodyProps {
     field: 'weight' | 'reps' | 'duration' | 'distance',
     value: string
   ) => void;
+  switchExerciseUnit: ComponentProps<
+    typeof WorkoutFormExerciseList
+  >['switchExerciseUnit'];
   updateSetMeta: (
     exerciseClientId: string,
     setClientId: string,
@@ -147,6 +156,7 @@ const PresetFormBody: React.FC<PresetFormBodyProps> = ({
   distanceUnit,
   exerciseSetEditing,
   updateSetField,
+  switchExerciseUnit,
   updateSetMeta,
   removeSet,
   setExerciseRest,
@@ -318,6 +328,7 @@ const PresetFormBody: React.FC<PresetFormBodyProps> = ({
           onDeactivateSet={exerciseSetEditing.deactivateSet}
           onRegisterAccessoryHandle={onRegisterAccessoryHandle}
           updateSetField={updateSetField}
+          switchExerciseUnit={switchExerciseUnit}
           updateSetMeta={updateSetMeta}
           removeSet={removeSet}
           onAddSet={exerciseSetEditing.handleAddSet}
@@ -381,6 +392,7 @@ const CreatePresetMode: React.FC<CreatePresetModeProps> = ({
     addWarmupSets,
     removeSet,
     updateSetField,
+    switchExerciseUnit,
     updateSetMeta,
     setExerciseRest,
     setExerciseProgression,
@@ -591,6 +603,7 @@ const CreatePresetMode: React.FC<CreatePresetModeProps> = ({
         distanceUnit={distanceUnit}
         exerciseSetEditing={exerciseSetEditing}
         updateSetField={updateSetField}
+        switchExerciseUnit={switchExerciseUnit}
         updateSetMeta={updateSetMeta}
         removeSet={removeSet}
         setExerciseRest={setExerciseRest}
@@ -699,6 +712,7 @@ const EditPresetMode: React.FC<EditPresetModeProps> = ({
     addWarmupSets,
     removeSet,
     updateSetField,
+    switchExerciseUnit,
     updateSetMeta,
     setExerciseRest,
     setExerciseProgression,
@@ -898,6 +912,7 @@ const EditPresetMode: React.FC<EditPresetModeProps> = ({
         distanceUnit={distanceUnit}
         exerciseSetEditing={exerciseSetEditing}
         updateSetField={updateSetField}
+        switchExerciseUnit={switchExerciseUnit}
         updateSetMeta={updateSetMeta}
         removeSet={removeSet}
         setExerciseProgression={setExerciseProgression}

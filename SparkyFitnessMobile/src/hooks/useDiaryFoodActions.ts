@@ -9,12 +9,14 @@ import {
   scalePortion,
 } from '@workspace/shared';
 import { accountGeneration } from '../offline/accountGeneration';
+import { dropSupersededUpdate } from '../offline/foodEntryUpdateHandOver';
 import type { ServerConfig } from '../services/storage';
 import { serverOnScreen } from './serverOnScreen';
 import {
   createFoodEntry,
   deleteFoodEntry,
   moveFoodEntry,
+  updateFoodEntry,
 } from '../services/api/foodEntriesApi';
 import {
   createFoodEntryMeal,
@@ -29,6 +31,7 @@ import type {
 } from '../types/foodEntryMeals';
 import { buildFoodEntryMealCopyPayload } from '../utils/foodEntryCopy';
 import { invalidateFoodCache } from './invalidateFoodCache';
+import { foodEntryMealDetailQueryKey } from './queryKeys';
 import { invalidateMealUsageCaches } from './useMeals';
 
 /** Where picked rows are moved to. */
@@ -109,8 +112,9 @@ export function useDiaryFoodActions({
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  // Days whose diary the running action changes, refreshed when it settles.
+  // Days and logged meals whose diary the running action changes, refreshed when it settles.
   const touchedDays = useRef(new Set<string>());
+  const touchedMealIds = useRef(new Set<string>());
   const mutation = useMutation({
     mutationFn: runSteps,
     onSettled: () => {
@@ -118,6 +122,12 @@ export function useDiaryFoodActions({
         invalidateFoodCache(queryClient, day);
       }
       touchedDays.current = new Set();
+      for (const mealId of touchedMealIds.current) {
+        void queryClient.invalidateQueries({
+          queryKey: foodEntryMealDetailQueryKey(mealId),
+        });
+      }
+      touchedMealIds.current = new Set();
       invalidateMealUsageCaches(queryClient);
     },
   });
@@ -491,5 +501,73 @@ export function useDiaryFoodActions({
     );
   };
 
-  return { move, remove, scale, isPending: mutation.isPending };
+  /** Sets or clears `entry_time` on each picked food entry and logged meal. */
+  const setTime = (
+    entries: FoodEntry[],
+    time: string | null,
+    onDone?: () => void
+  ) => {
+    const server = pinServer();
+    if (!server) return false;
+    const requestStartedAt = Date.now();
+    const seenMeals = new Set<string>();
+    const steps: Step[] = [];
+    for (const entry of entries) {
+      const mealId = loggedMealId(entry);
+      if (mealId) {
+        if (seenMeals.has(mealId)) continue;
+        seenMeals.add(mealId);
+        touchedMealIds.current.add(mealId);
+        steps.push(async () => {
+          await updateFoodEntryMeal(mealId, { entry_time: time }, server);
+          return () => {
+            touchedMealIds.current.add(mealId);
+            return updateFoodEntryMeal(
+              mealId,
+              { entry_time: entry.entry_time ?? null },
+              server
+            ).then(() => undefined);
+          };
+        });
+      } else {
+        steps.push(async () => {
+          await updateFoodEntry(entry.id, { entry_time: time }, server);
+          await dropSupersededUpdate(
+            entry.id,
+            { entry_time: time },
+            requestStartedAt
+          ).catch(() => {});
+          return () =>
+            updateFoodEntry(
+              entry.id,
+              { entry_time: entry.entry_time ?? null },
+              server
+            ).then(() => undefined);
+        });
+      }
+    }
+    const total = steps.length;
+    return run(
+      steps,
+      total,
+      entries.map((entry) => entry.entry_date),
+      {
+        success: t('diarySelection.timeUpdated', {
+          count: total,
+          defaultValue: 'Time updated for {{count}} items',
+          defaultValue_one: 'Time updated for {{count}} item',
+          defaultValue_other: 'Time updated for {{count}} items',
+        }),
+        partial: (done) =>
+          t('diarySelection.timeUpdatedPartial', {
+            defaultValue: 'Updated time for {{done}} of {{total}}',
+            done,
+            total,
+          }),
+      },
+      onDone
+    );
+  };
+
+  return { move, remove, scale, setTime, isPending: mutation.isPending };
 }

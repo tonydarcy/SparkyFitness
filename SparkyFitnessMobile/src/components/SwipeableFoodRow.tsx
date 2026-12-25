@@ -38,6 +38,12 @@ interface SwipeableFoodRowProps {
   selectionMode?: boolean;
   selected?: boolean;
   onToggleSelect?: (entry: FoodEntry) => void;
+  /**
+   * When true, an entry without a photo still renders a matching-size
+   * placeholder tile inside the row pressable so rows in a meal with mixed
+   * photos line up evenly. Defaults to false so photo-free meals stay compact.
+   */
+  reserveThumbnailSpace?: boolean;
 }
 
 const SwipeableFoodRow: React.FC<SwipeableFoodRowProps> = ({
@@ -47,6 +53,7 @@ const SwipeableFoodRow: React.FC<SwipeableFoodRowProps> = ({
   selectionMode = false,
   selected = false,
   onToggleSelect,
+  reserveThumbnailSpace = false,
 }) => {
   const { t } = useTranslation();
   const { preferences } = usePreferences();
@@ -66,13 +73,14 @@ const SwipeableFoodRow: React.FC<SwipeableFoodRowProps> = ({
   // amount can still be changed and the entry (or its whole logged meal)
   // deleted: both are kept on the phone and upload later.
   // A logged meal shows as one row and is picked, and copied, as a whole meal.
-  const isSelectable = !!onToggleSelect;
+  const isSelectable = !!onToggleSelect && !isPendingEntryId(entry.id);
   const [accentPrimary, textMuted] = useCSSVariable([
     '--color-accent-primary',
     '--color-text-muted',
   ]) as [string, string];
   const getImageSource = useFoodImageSourceContext();
   const entryImage = diaryEntryImage(entry);
+  const thumbnailVariant = isMealComponent ? 'meal' : 'food';
   const openLightbox = useOpenLightbox();
 
   const onDeleteSuccess = () => {
@@ -225,21 +233,23 @@ const SwipeableFoodRow: React.FC<SwipeableFoodRowProps> = ({
                 />
               </Pressable>
             ) : null}
-            {/* Diary rows are deliberately dense, so this slot collapses to
-              nothing when an entry has no photo — a photo-free day keeps the
-              exact layout it had before images existed. */}
+            {/* Real photos stay a sibling pressable so tapping opens the lightbox.
+                When a meal has mixed photos, entries without one render a
+                matching-size decorative placeholder inside the row pressable so
+                rows line up without leaving a dead tap zone. */}
             {entryImage ? (
               <FoodThumbnail
                 image={entryImage}
                 getImageSource={getImageSource}
                 size={56}
-                showFallback={false}
+                variant={thumbnailVariant}
+                showFallback={reserveThumbnailSpace}
                 style={{ marginRight: 8 }}
                 onPress={() => openLightbox(diaryEntryImages(entry), 0, name)}
               />
             ) : null}
             <TouchableOpacity
-              className="flex-1 mr-2"
+              className="flex-1 mr-2 flex-row items-center gap-2"
               activeOpacity={0.7}
               onPress={
                 selectionMode
@@ -254,27 +264,46 @@ const SwipeableFoodRow: React.FC<SwipeableFoodRowProps> = ({
               disabled={selectionMode && !isSelectable}
               accessibilityState={selectionMode ? { selected } : undefined}
             >
-              <View className="flex-row flex-wrap items-baseline">
-                <Text className="text-md text-text-primary" numberOfLines={1}>
-                  {name}
-                </Text>
-                <Text className="text-sm text-text-secondary" numberOfLines={1}>
-                  {' · '}
-                  {entry.quantity} {entry.unit}
-                </Text>
-                {timeLabel && (
+              {!entryImage && reserveThumbnailSpace ? (
+                <View
+                  importantForAccessibility="no-hide-descendants"
+                  accessibilityElementsHidden
+                >
+                  <FoodThumbnail
+                    image={null}
+                    getImageSource={getImageSource}
+                    size={56}
+                    variant={thumbnailVariant}
+                    showFallback
+                  />
+                </View>
+              ) : null}
+              <View className="flex-1">
+                <View className="flex-row flex-wrap items-baseline">
+                  <Text className="text-md text-text-primary" numberOfLines={1}>
+                    {name}
+                  </Text>
                   <Text
-                    className="text-xs text-text-link ml-1.5"
+                    className="text-sm text-text-secondary"
                     numberOfLines={1}
                   >
-                    {timeLabel}
+                    {' · '}
+                    {entry.quantity} {entry.unit}
                   </Text>
-                )}
+                  {timeLabel && (
+                    <Text
+                      className="text-xs text-text-link ml-1.5"
+                      numberOfLines={1}
+                    >
+                      {timeLabel}
+                    </Text>
+                  )}
+                </View>
+                <AllergenBadges
+                  allergens={entry.allergens}
+                  traces={entry.traces}
+                />
               </View>
-              <AllergenBadges
-                allergens={entry.allergens}
-                traces={entry.traces}
-              />
             </TouchableOpacity>
             {canQuickAdjust && !selectionMode ? (
               <Button

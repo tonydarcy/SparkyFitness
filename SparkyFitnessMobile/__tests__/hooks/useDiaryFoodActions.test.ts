@@ -5,6 +5,7 @@ import {
   createFoodEntry,
   deleteFoodEntry,
   moveFoodEntry,
+  updateFoodEntry,
 } from '../../src/services/api/foodEntriesApi';
 import {
   deleteFoodEntryMeal,
@@ -25,6 +26,7 @@ jest.mock('../../src/services/api/foodEntriesApi', () => ({
   createFoodEntry: jest.fn(),
   deleteFoodEntry: jest.fn(),
   moveFoodEntry: jest.fn(),
+  updateFoodEntry: jest.fn(),
 }));
 
 jest.mock('../../src/services/api/foodEntryMealsApi', () => ({
@@ -272,5 +274,48 @@ describe('useDiaryFoodActions', () => {
       type: 'error',
       text1: 'Changed 1 of 2 portions',
     });
+  });
+
+  test('sets entry_time on foods and logged meals, and Undo restores previous times', async () => {
+    (updateFoodEntry as jest.Mock).mockResolvedValue(food);
+    const { result } = render();
+    const onDone = jest.fn();
+    act(() => {
+      result.current.setTime([food, loggedMealRow], '14:30', onDone);
+    });
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+
+    expect(updateFoodEntry).toHaveBeenCalledWith(
+      'f1',
+      { entry_time: '14:30' },
+      server
+    );
+    expect(updateFoodEntryMeal).toHaveBeenCalledWith(
+      'm1',
+      { entry_time: '14:30' },
+      server
+    );
+    expect(lastToast()).toMatchObject({
+      type: 'success',
+      text1: 'Time updated for 2 items',
+    });
+
+    act(() => lastToast().props?.onPress());
+    await waitFor(() => expect(updateFoodEntry).toHaveBeenCalledTimes(2));
+    expect(updateFoodEntry).toHaveBeenLastCalledWith(
+      'f1',
+      { entry_time: '07:30' },
+      server
+    );
+    await waitFor(() =>
+      expect(updateFoodEntryMeal).toHaveBeenLastCalledWith(
+        'm1',
+        { entry_time: '12:00' },
+        server
+      )
+    );
+    await waitFor(() =>
+      expect(lastToast()).toMatchObject({ type: 'success', text1: 'Undone' })
+    );
   });
 });

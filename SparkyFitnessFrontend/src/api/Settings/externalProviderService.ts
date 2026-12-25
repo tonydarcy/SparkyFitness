@@ -7,7 +7,12 @@ import type {
 import { ExternalDataProvider } from '@/pages/Settings/ExternalProviderSettings';
 import { apiCall, HttpApiError } from '@/api/api';
 import { DataProvider } from '@/types/settings';
-import { ExternalProviderTypes, CorosSyncResult } from '@workspace/shared';
+import {
+  ExternalProviderTypes,
+  type CorosSyncResult,
+  type GarminManualSyncResponse,
+} from '@workspace/shared';
+import { postManualSync } from '@/api/manualSyncRequest';
 
 export const getExternalDataProviders = async (): Promise<DataProvider[]> => {
   return apiCall('/external-providers', {
@@ -145,10 +150,7 @@ export const handleManualSync = async (
   mock?: SyncMockOptions
 ) => {
   try {
-    await apiCall(`/withings/sync`, {
-      method: 'POST',
-      body: JSON.stringify({ startDate, endDate, ...mock }),
-    });
+    await postManualSync('withings', undefined, { startDate, endDate, mock });
   } catch (error: unknown) {
     console.error('Error initiating manual sync:', error);
     throw error;
@@ -178,13 +180,7 @@ export const handleDisconnectGarmin = async () => {
  * A manual Garmin sync answers 200 even when phases failed; `failedPhases`
  * names them and `serviceUnreachable` says the Garmin microservice was down.
  */
-export interface GarminManualSyncResponse {
-  health: Record<string, unknown> | null;
-  activities: Record<string, unknown> | null;
-  nutrition: Record<string, unknown> | null;
-  failedPhases: string[];
-  serviceUnreachable: boolean;
-}
+export type { GarminManualSyncResponse };
 
 export const handleManualSyncGarmin = async (
   startDate?: string,
@@ -193,13 +189,11 @@ export const handleManualSyncGarmin = async (
 ): Promise<GarminManualSyncResponse> => {
   try {
     // Call the simplified sync endpoint.
-    return await apiCall<GarminManualSyncResponse>(
-      `/integrations/garmin/sync`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ startDate, endDate, ...mock }),
-      }
-    );
+    return await postManualSync<GarminManualSyncResponse>('garmin', undefined, {
+      startDate,
+      endDate,
+      mock,
+    });
   } catch (error: unknown) {
     console.error('Error initiating manual Garmin sync:', error);
     throw error;
@@ -246,10 +240,7 @@ export const handleManualSyncFitbit = async (
   mock?: SyncMockOptions
 ) => {
   try {
-    await apiCall(`/integrations/fitbit/sync`, {
-      method: 'POST',
-      body: JSON.stringify({ startDate, endDate, ...mock }),
-    });
+    await postManualSync('fitbit', undefined, { startDate, endDate, mock });
   } catch (error: unknown) {
     console.error('Error initiating manual Fitbit sync:', error);
     throw error;
@@ -300,10 +291,7 @@ export const handleManualSyncOura = async (
   mock?: SyncMockOptions
 ) => {
   try {
-    await apiCall(`/integrations/oura/sync`, {
-      method: 'POST',
-      body: JSON.stringify({ startDate, endDate, ...mock }),
-    });
+    await postManualSync('oura', undefined, { startDate, endDate, mock });
   } catch (error: unknown) {
     console.error('Error initiating manual Oura sync:', error);
     throw error;
@@ -353,10 +341,7 @@ export const handleManualSyncPolar = async (
   mock?: SyncMockOptions
 ) => {
   try {
-    await apiCall(`/integrations/polar/sync`, {
-      method: 'POST',
-      body: JSON.stringify({ providerId, startDate, endDate, ...mock }),
-    });
+    await postManualSync('polar', providerId, { startDate, endDate, mock });
   } catch (error: unknown) {
     console.error('Error initiating manual Polar sync:', error);
     throw error;
@@ -409,15 +394,15 @@ export const handleManualSyncCoros = async (options: {
   mock?: SyncMockOptions;
 }): Promise<CorosSyncResult> => {
   try {
-    return await apiCall<CorosSyncResult>(`/integrations/coros/sync`, {
-      method: 'POST',
-      body: JSON.stringify({
-        providerId: options.providerId,
+    return await postManualSync<CorosSyncResult>(
+      'coros_mcp',
+      options.providerId,
+      {
         startDate: options.startDate,
         endDate: options.endDate,
-        ...options.mock,
-      }),
-    });
+        mock: options.mock,
+      }
+    );
   } catch (error: unknown) {
     console.error('Error initiating manual COROS sync:', error);
     throw error;
@@ -482,10 +467,7 @@ export const handleManualSyncStrava = async (
   mock?: SyncMockOptions
 ) => {
   try {
-    await apiCall(`/integrations/strava/sync`, {
-      method: 'POST',
-      body: JSON.stringify({ startDate, endDate, ...mock }),
-    });
+    await postManualSync('strava', undefined, { startDate, endDate, mock });
   } catch (error: unknown) {
     console.error('Error initiating manual Strava sync:', error);
     throw error;
@@ -590,9 +572,10 @@ export const handleManualSyncGoogleHealth = async (
 ) => {
   try {
     const lastSyncBefore = await fetchGoogleHealthLastSyncAt();
-    await apiCall(`/integrations/googlehealth/sync`, {
-      method: 'POST',
-      body: JSON.stringify({ startDate, endDate, ...mock }),
+    await postManualSync('googlehealth', undefined, {
+      startDate,
+      endDate,
+      mock,
     });
     await waitForLastSyncChange(fetchGoogleHealthLastSyncAt, lastSyncBefore);
   } catch (error: unknown) {
