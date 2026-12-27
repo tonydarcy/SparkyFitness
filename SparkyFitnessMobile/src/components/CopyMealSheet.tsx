@@ -19,6 +19,7 @@ import {
   SheetTapGuard,
   useSheetBackdrop,
   useSheetEdgeInsets,
+  useSheetMaxContentHeight,
 } from './ui/sheetChrome';
 import Icon from './Icon';
 import MealTypeChips from './MealTypeChips';
@@ -120,6 +121,7 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
     const { presentation } = useCalendarPresentation();
     const bottomSheetRef = useRef<BottomSheetModal>(null);
     const { sheetStyle } = useSheetEdgeInsets();
+    const maxSheetHeight = useSheetMaxContentHeight();
 
     const [surfaceBg, textMuted, accentPrimary, textPrimary, textSecondary] =
       useCSSVariable([
@@ -383,6 +385,7 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
           ref={bottomSheetRef}
           style={sheetStyle}
           enableDynamicSizing
+          maxDynamicContentSize={maxSheetHeight}
           enableContentPanningGesture={Platform.OS !== 'android'}
           backdropComponent={renderBackdrop}
           containerComponent={sheetContainer}

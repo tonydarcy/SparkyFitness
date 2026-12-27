@@ -5,7 +5,9 @@ import {
   View,
   type StyleProp,
   type ViewStyle,
+  useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
@@ -88,6 +90,19 @@ export function useSheetEdgeInsets() {
   return {
     sheetStyle: { marginLeft: side.left, marginRight: side.right },
   };
+}
+
+/**
+ * The tallest a dynamically sized sheet may grow: below the status area and
+ * never past 90% of the window. Pass it as `maxDynamicContentSize` to a sheet
+ * whose content can be taller than the screen (a calendar plus several rows of
+ * chips on a phone), so it opens at this height and scrolls instead of trying
+ * to size itself past the window, where it can fail to open on Android.
+ */
+export function useSheetMaxContentHeight() {
+  const { height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  return Math.min(height * 0.9, height - insets.top - insets.bottom - 24);
 }
 
 /**
