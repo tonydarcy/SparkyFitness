@@ -18,6 +18,7 @@ import AdjustPortionsSheet, {
   type AdjustPortionsSheetRef,
 } from './AdjustPortionsSheet';
 import TimeSheet, { type TimeSheetRef } from './TimeSheet';
+import { addLog } from '../services/LogService';
 import { useDiaryFoodActions } from '../hooks/useDiaryFoodActions';
 import { useFamilyUsers } from '../hooks/useFamilyDiary';
 import { usePreferences } from '../hooks/usePreferences';
@@ -223,6 +224,10 @@ export function useDiaryFoodSelection(
 
   const openSheet = (mode: 'copy' | 'move') => {
     const [first] = selectedEntries;
+    void addLog(
+      `[CopySheetDiag] openSheet mode=${mode} picked=${selectedEntries.length} ref=${!!copySheetRef.current}`,
+      'ERROR'
+    );
     if (!first) return;
     sheetMode.current = mode;
     const single = selectedEntries.length === 1;
