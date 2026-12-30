@@ -20,6 +20,7 @@ import {
   useSheetBackdrop,
   useSheetEdgeInsets,
   useSheetHardwareBack,
+  useSheetPresence,
 } from './ui/sheetChrome';
 import { parseDecimalInput } from '../utils/numericInput';
 
@@ -43,6 +44,7 @@ const AdjustPortionsSheet = forwardRef<
 >(({ isPending = false, onApply }, ref) => {
   const { t } = useTranslation();
   const bottomSheetRef = useRef<BottomSheetModal>(null);
+  const sheet = useSheetPresence(bottomSheetRef);
   const { sheetStyle } = useSheetEdgeInsets();
   const [surfaceBg, textMuted, accentPrimary] = useCSSVariable([
     '--color-surface',
@@ -57,9 +59,9 @@ const AdjustPortionsSheet = forwardRef<
     present: (picked) => {
       setCount(picked);
       setPercentText('');
-      bottomSheetRef.current?.present();
+      sheet.present();
     },
-    dismiss: () => bottomSheetRef.current?.dismiss(),
+    dismiss: sheet.dismiss,
   }));
 
   const percent = parseDecimalInput(percentText);
@@ -79,7 +81,10 @@ const AdjustPortionsSheet = forwardRef<
   const handleChange = useCallback((index: number) => {
     if (index >= 0) setIsOpen(true);
   }, []);
-  const handleDismiss = useCallback(() => setIsOpen(false), []);
+  const handleDismiss = useCallback(() => {
+    setIsOpen(false);
+    sheet.onDismiss();
+  }, [sheet]);
   useSheetHardwareBack(isOpen, () => bottomSheetRef.current?.dismiss());
 
   return (

@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useMemo } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  type RefObject,
+} from 'react';
 import {
   BackHandler,
   Platform,
@@ -9,6 +15,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  type BottomSheetModal,
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
   BottomSheetScrollView,
@@ -45,6 +52,34 @@ export function useSheetBackdrop() {
       />
     ),
     [isDarkMode]
+  );
+}
+
+/**
+ * Present and dismiss for a sheet's imperative handle that never dismiss a
+ * sheet that is not open. `BottomSheetModal.dismiss()` on a modal that was
+ * never presented (or has closed and reset) leaves it marked as dismissing
+ * with nothing to close, and its next `present()` then renders nothing. Owners
+ * that close their sheets on a change (the diary closes its selection sheets
+ * whenever the day changes) would otherwise break the sheet until something
+ * dismisses it again. Wire `onDismiss` to the modal's `onDismiss`.
+ */
+export function useSheetPresence(sheetRef: RefObject<BottomSheetModal | null>) {
+  const open = useRef(false);
+  return useMemo(
+    () => ({
+      present: () => {
+        open.current = true;
+        sheetRef.current?.present();
+      },
+      dismiss: () => {
+        if (open.current) sheetRef.current?.dismiss();
+      },
+      onDismiss: () => {
+        open.current = false;
+      },
+    }),
+    [sheetRef]
   );
 }
 
