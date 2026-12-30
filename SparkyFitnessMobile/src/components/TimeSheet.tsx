@@ -18,6 +18,7 @@ import {
   useSheetEdgeInsets,
   useSheetHardwareBack,
   SheetScrollBody,
+  useSheetPresence,
 } from './ui/sheetChrome';
 import { usePreferences } from '../hooks/usePreferences';
 import {
@@ -91,16 +92,15 @@ const TimeSheet = forwardRef<TimeSheetRef, TimeSheetProps>(
     const [presentNonce, setPresentNonce] = useState(0);
     const [isOpen, setIsOpen] = useState(false);
 
-    const dismissSheet = useCallback(() => {
-      bottomSheetRef.current?.dismiss();
-    }, []);
+    const sheet = useSheetPresence(bottomSheetRef);
+    const dismissSheet = sheet.dismiss;
 
     useImperativeHandle(ref, () => ({
       present: (initialTime?: string) => {
         const timeToSeed = initialTime !== undefined ? initialTime : value;
         setDisplayed(dateToTimeString(timeStringToDate(timeToSeed)));
         setPresentNonce((n) => n + 1);
-        bottomSheetRef.current?.present();
+        sheet.present();
       },
       dismiss: dismissSheet,
     }));
@@ -121,7 +121,8 @@ const TimeSheet = forwardRef<TimeSheetRef, TimeSheetProps>(
 
     const handleDismiss = useCallback(() => {
       setIsOpen(false);
-    }, []);
+      sheet.onDismiss();
+    }, [sheet]);
 
     const renderBackdrop = useSheetBackdrop();
 

@@ -1,8 +1,11 @@
 import React from 'react';
 import { Platform, Text } from 'react-native';
-import { render, screen } from '@testing-library/react-native';
+import { render, renderHook, screen } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { useSheetEdgeInsets } from '../../../src/components/ui/sheetChrome';
+import {
+  useSheetEdgeInsets,
+  useSheetPresence,
+} from '../../../src/components/ui/sheetChrome';
 
 jest.mock('react-native-screens', () => ({
   FullWindowOverlay: ({ children }: { children: React.ReactNode }) => children,
@@ -54,5 +57,33 @@ describe('useSheetEdgeInsets', () => {
       marginLeft: 0,
       marginRight: 0,
     });
+  });
+});
+
+describe('useSheetPresence', () => {
+  const makeSheet = () => {
+    const sheet = { present: jest.fn(), dismiss: jest.fn() };
+    const ref = { current: sheet } as unknown as Parameters<
+      typeof useSheetPresence
+    >[0];
+    const { result } = renderHook(() => useSheetPresence(ref));
+    return { sheet, presence: result.current };
+  };
+
+  it('never dismisses a sheet that was not presented', () => {
+    const { sheet, presence } = makeSheet();
+    presence.dismiss();
+    expect(sheet.dismiss).not.toHaveBeenCalled();
+  });
+
+  it('dismisses an open sheet, and not again once it has closed', () => {
+    const { sheet, presence } = makeSheet();
+    presence.present();
+    expect(sheet.present).toHaveBeenCalledTimes(1);
+    presence.dismiss();
+    expect(sheet.dismiss).toHaveBeenCalledTimes(1);
+    presence.onDismiss();
+    presence.dismiss();
+    expect(sheet.dismiss).toHaveBeenCalledTimes(1);
   });
 });
